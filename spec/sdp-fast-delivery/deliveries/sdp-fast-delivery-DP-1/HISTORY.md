@@ -1,5 +1,10 @@
 # Delivery History - Plan Check and Fixed Acceptance Brief (sdp-fast-delivery-DP-1)
 
+## 2026-11-27 - Accepted
+
+wojcikmm-dnv explicitly accepted the delivered candidate in chat: "acept".
+Acceptance does not authorize a commit, merge, deployment, or the next package.
+
 ## 2026-11-26 - Awaiting acceptance
 
 Approved by wojcikmm-dnv (DESIGN.md and this plan) via bare `/deliver`.

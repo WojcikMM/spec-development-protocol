@@ -2,10 +2,10 @@
   "schema_version": 3,
   "run_id": "sdp-fast-delivery-DP-1-run-1",
   "delivery_id": "sdp-fast-delivery-DP-1",
-  "delivery_status": "awaiting-acceptance",
+  "delivery_status": "accepted",
   "branch": null,
   "profile": "Balanced",
-  "current_stage": "awaiting-acceptance",
+  "current_stage": "closed",
   "completed_stages": ["developer", "reviewer"],
   "changed_paths": [
     ".apm/agents/sdp.coordinator.agent.md",
@@ -53,6 +53,11 @@
   ],
   "autonomous_rejection_count": 1,
   "pending_audit": [],
-  "acceptance": null,
+  "acceptance": {
+    "decision": "accepted",
+    "decided_by": "wojcikmm-dnv",
+    "decided_at": "2026-11-27T11:56:35.611+01:00",
+    "feedback": "acept"
+  },
   "compliance": null
 }
