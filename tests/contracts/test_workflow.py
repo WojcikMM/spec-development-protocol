@@ -437,5 +437,165 @@ class NextActionTests(Driver):
         self.assertNext("replan")
 
 
-if __name__ == "__main__":
+class ParallelAssuranceTests(Driver):
+    PARALLEL = CAPS + ",parallel-workers"
+
+    def start_with_security_required(self):
+        self.approve(None, "--mandatory-stage", "security")
+        self.assertEqual(0, self.move("delivering", caps=CAPS)[0])
+        self.repo.edit("candidate\n")
+        self.assertEqual(0, self.result("developer")[0])
+
+    def parallel_next(self):
+        return self.nxt(capabilities=self.PARALLEL)
+
+    def status(self):
+        return self.repo.record(self.pkg)["delivery_status"]
+
+    def test_lists_every_pending_stage_only_with_the_capability(self):
+        self.start_with_security_required()
+        payload = self.parallel_next()
+        self.assertEqual("run-stages", payload["action"], payload)
+        self.assertEqual(["reviewer", "security"], payload["stages"])
+        for worker in payload["workers"]:
+            self.assertEqual("independent", worker["isolation"])
+            self.assertIn("--parallel", worker["record_with"])
+        sequential = self.nxt(capabilities=CAPS)
+        self.assertEqual("run-stage", sequential["action"])
+        self.assertEqual("reviewer", sequential["stage"])
+        self.assertNotIn("--parallel", sequential["record_with"])
+        self.assertEqual("run-stage", self.nxt(capabilities=None)["action"])
+
+    def test_only_required_stages_are_dispatched(self):
+        self.approve()
+        self.move("delivering", caps=CAPS)
+        self.repo.edit("candidate\n")
+        self.result("developer")
+        self.assertEqual(["reviewer"], self.parallel_next()["stages"])
+
+    def test_developer_runs_before_any_parallel_dispatch(self):
+        self.approve(None, "--mandatory-stage", "security")
+        self.move("delivering", caps=CAPS)
+        payload = self.parallel_next()
+        self.assertEqual("run-stage", payload["action"])
+        self.assertEqual("developer", payload["stage"])
+
+    def test_missing_isolation_still_blocks_a_parallel_dispatch(self):
+        self.start_with_security_required()
+        payload = self.nxt(capabilities="implement,technical-review,security-review,parallel-workers")
+        self.assertEqual("blocked-capability", payload["action"])
+        self.assertIn("independent-context", payload["missing"])
+
+    def test_all_pass_reaches_acceptance(self):
+        self.start_with_security_required()
+        self.assertEqual(0, self.result("reviewer", parallel=True)[0])
+        self.assertEqual(["security"], self.parallel_next()["stages"])
+        self.assertEqual(0, self.result("security", parallel=True)[0])
+        self.assertEqual("request-acceptance", self.parallel_next()["action"])
+
+    def test_repair_waits_for_every_stage_then_carries_all_findings(self):
+        self.start_with_security_required()
+        code, payload = self.result("reviewer", "fail", findings=["High: wrong output"], parallel=True)
+        self.assertEqual(0, code, payload)
+        self.assertEqual("delivering", self.status())
+        waiting = self.parallel_next()
+        self.assertEqual("run-stages", waiting["action"])
+        self.assertEqual(["security"], waiting["stages"])
+        self.assertEqual(["High: wrong output"], waiting["findings_so_far"])
+        code, payload = self.result("security", "fail", findings=["High: injectable query"], parallel=True)
+        self.assertEqual(0, code, payload)
+        self.assertEqual(1, payload["rejected_candidates"])
+        self.assertEqual("changes-requested", self.status())
+        merged = ["High: wrong output", "High: injectable query"]
+        self.assertEqual(merged, self.parallel_next()["findings"])
+        self.assertEqual(0, self.move("delivering")[0])
+        repair = self.parallel_next()
+        self.assertEqual("run-stage", repair["action"])
+        self.assertEqual("developer", repair["stage"])
+        self.assertTrue(repair["repair"])
+        self.assertEqual(merged, repair["findings"])
+
+    def test_single_failure_repairs_after_the_other_stage_passes(self):
+        self.start_with_security_required()
+        self.result("reviewer", "fail", findings=["High: wrong output"], parallel=True)
+        self.assertEqual("delivering", self.status())
+        self.assertEqual(0, self.result("security", parallel=True)[0])
+        self.assertEqual("changes-requested", self.status())
+        self.move("delivering")
+        self.assertEqual(["High: wrong output"], self.parallel_next()["findings"])
+
+    def test_failure_without_the_parallel_flag_still_repairs_immediately(self):
+        self.start_with_security_required()
+        self.result("reviewer", "fail", findings=["High: wrong output"])
+        self.assertEqual("changes-requested", self.status())
+        code, payload = self.result("security", parallel=True)
+        self.assertEqual("invalid_transition", payload["error"])
+
+    def test_blocked_stage_is_surfaced_before_any_repair(self):
+        self.start_with_security_required()
+        self.result("reviewer", "fail", findings=["High: wrong output"], parallel=True)
+        code, payload = self.result("security", "blocked", findings=["scanner unavailable"], parallel=True)
+        self.assertEqual(0, code, payload)
+        blocked = self.parallel_next()
+        self.assertEqual("resolve-block", blocked["action"])
+        self.assertIn("scanner unavailable", blocked["reason"])
+        self.assertEqual(0, self.move("delivering")[0])
+        again = self.parallel_next()
+        self.assertEqual("run-stages", again["action"])
+        self.assertEqual(["security"], again["stages"])
+        self.assertEqual(["High: wrong output"], again["findings_so_far"])
+        self.assertEqual(0, self.result("security", parallel=True)[0])
+        self.assertEqual("changes-requested", self.status())
+        self.assertEqual(1, self.repo.record(self.pkg)["rejected_candidates"])
+
+    def test_ceiling_counts_one_rejection_per_candidate(self):
+        self.start_with_security_required()
+        self.result("reviewer", "fail", findings=["High: a"], parallel=True)
+        self.result("security", "fail", findings=["High: b"], parallel=True)
+        self.assertEqual(1, self.repo.record(self.pkg)["rejected_candidates"])
+        self.assertEqual("resume-delivery", self.parallel_next()["action"])
+        self.assertEqual(0, self.move("delivering")[0])
+        self.repo.edit("second candidate\n")
+        self.result("developer")
+        self.assertEqual(["reviewer", "security"], self.parallel_next()["stages"])
+        self.result("reviewer", "fail", findings=["High: c"], parallel=True)
+        self.assertEqual("delivering", self.status())
+        self.result("security", "fail", findings=["High: d"], parallel=True)
+        self.assertEqual(2, self.repo.record(self.pkg)["rejected_candidates"])
+        escalation = self.parallel_next()
+        self.assertEqual("escalate-to-human", escalation["action"])
+
+    def test_interrupted_run_returns_the_same_pending_set(self):
+        self.start_with_security_required()
+        first = self.parallel_next()
+        self.assertEqual(first, self.parallel_next())
+        self.result("security", parallel=True)
+        resumed = self.parallel_next()
+        self.assertEqual(["reviewer"], resumed["stages"])
+        self.assertEqual(resumed, self.parallel_next())
+        self.result("reviewer", "fail", findings=["High: x"], parallel=True)
+        self.assertEqual("changes-requested", self.status())
+
+    def test_stage_trigger_raised_during_a_set_extends_the_pending_set(self):
+        self.approve()
+        self.move("delivering", caps=CAPS)
+        self.repo.edit("candidate\n")
+        self.result("developer")
+        self.result("reviewer", "fail", findings=["High: x"], triggers=["security:input"], parallel=True)
+        self.assertEqual("delivering", self.status())
+        self.assertEqual(["security"], self.parallel_next()["stages"])
+
+    def test_shipped_hosts_declare_parallel_workers_unverified(self):
+        profiles = sorted(sdp.DEFAULT_HOSTS_DIR.glob("*.json"))
+        self.assertTrue(profiles)
+        for path in profiles:
+            with self.subTest(profile=path.name):
+                document = json.loads(path.read_text(encoding="utf-8"))
+                self.assertEqual("unverified", document["capabilities"]["parallel-workers"]["provided"])
+                self.assertNotIn("parallel-workers", sdp.load_host_capabilities(path.stem))
+
+    def test_profile_without_parallel_workers_is_invalid(self):
+        entries = {name: {"provided": "unverified"} for name in sdp.CAPABILITY_NAMES if name != "parallel-workers"}
+        document = {"schema_version": 1, "host": "x", "capabilities": entries}
+        self.assertTrue(any("exactly" in e for e in sdp.validate_host_profile(document))) == "__main__":
     unittest.main()

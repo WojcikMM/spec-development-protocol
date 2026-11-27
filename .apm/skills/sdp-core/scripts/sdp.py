@@ -680,8 +680,27 @@ def transition(record, to, context):
     return updated
 
 
-def record_result(record, result, fingerprint):
-    """Add a stage result for the current candidate; may block or reject it."""
+def unreported_stages(record, fingerprint):
+    """Required assurance stages that have no result at all for the candidate."""
+    return [
+        stage for stage in STAGE_ORDER[1:]
+        if stage in required_stages(record, fingerprint) and latest_result(record, stage, fingerprint) is None
+    ]
+
+
+def has_failure(record, fingerprint):
+    return any(
+        result["verdict"] == "fail" and result["candidate_fingerprint"] == fingerprint
+        for result in record["stage_results"]
+    )
+
+
+def record_result(record, result, fingerprint, parallel=False):
+    """Add a stage result for the current candidate; may block or reject it.
+
+    A failing result normally returns the package for repair at once. When it belongs to a set of
+    stages dispatched together (`parallel`), repair waits until every required stage has a result.
+    """
     result = {**result, "candidate_fingerprint": fingerprint}
     if any(existing == result for existing in record["stage_results"]):
         return record
@@ -714,11 +733,17 @@ def record_result(record, result, fingerprint):
     ):
         updated["rejected_candidates"] += 1
     updated["stage_results"].append(result)
-    if verdict == "fail":
-        updated["delivery_status"] = "changes-requested"
-    elif verdict == "blocked":
+    if verdict == "blocked":
         updated["delivery_status"] = "blocked"
         updated["blocked_reason"] = "; ".join(result["findings"])
+    elif verdict == "fail" and not parallel:
+        updated["delivery_status"] = "changes-requested"
+    elif (
+        stage != "developer"
+        and has_failure(updated, fingerprint)
+        and not unreported_stages(updated, fingerprint)
+    ):
+        updated["delivery_status"] = "changes-requested"
     return updated
 
 
@@ -1029,14 +1054,48 @@ def load_workflow(name):
     return document
 
 
-def _stage_action(workflow, stage, record, **extra):
+def _stage_action(workflow, stage, record, parallel=False, **extra):
     entry = next(item for item in workflow["stages"] if item["stage"] == stage)
     return {
         "action": "run-stage", "actor": "worker", "stage": stage,
         "capability": entry["capability"], "skill": entry["skill"], "isolation": entry["isolation"],
-        "record_with": f"result --stage {stage} --verdict <verdict> --expected-revision {record['state_revision']}",
+        "record_with": f"result --stage {stage} --verdict <verdict> --expected-revision {record['state_revision']}"
+                       + (" --parallel" if parallel else ""),
         **extra,
     }
+
+
+def _stages_action(workflow, stages, record, **extra):
+    workers = []
+    for stage in stages:
+        single = _stage_action(workflow, stage, record, parallel=True)
+        workers.append({key: single[key] for key in ("stage", "capability", "skill", "isolation", "record_with")})
+    return {
+        "action": "run-stages", "actor": "worker", "stages": list(stages), "workers": workers,
+        "note": "Dispatch every listed stage concurrently on this same candidate, record each result "
+                "with its record_with command (the revision advances after each record; re-read it), then call next",
+        **extra,
+    }
+
+
+def _capability_gaps(workflow, stages, capabilities):
+    gaps = {}
+    for stage in stages:
+        entry = next(item for item in workflow["stages"] if item["stage"] == stage)
+        needed = {entry["capability"]}
+        if entry["isolation"] == "independent":
+            needed.add("independent-context")
+        absent = sorted(needed - set(capabilities))
+        if absent:
+            gaps[stage] = absent
+    return gaps
+
+
+def _blocked_capability(base, stage, gaps):
+    every = sorted({cap for caps in gaps.values() for cap in caps})
+    return {**base, "action": "blocked-capability", "actor": "human", "stage": stage,
+            "missing": every, "missing_by_stage": gaps,
+            "reason": f"The host cannot provide {', '.join(every)}; self-review is not a substitute"}
 
 
 def next_action(workflow, record, plan, fingerprint, capabilities=None):
@@ -1076,17 +1135,37 @@ def next_action(workflow, record, plan, fingerprint, capabilities=None):
     if status == "blocked":
         return {**base, "action": "resolve-block", "actor": "human", "reason": record["blocked_reason"],
                 "then": "transition --to delivering once the cause is cleared"}
+    parallel = capabilities is not None and "parallel-workers" in capabilities
     if status == "changes-requested":
         if record["rejected_candidates"] >= workflow["limits"]["rejected_candidates_before_escalation"]:
             return {**base, "action": "escalate-to-human", "actor": "human",
                     "reason": "Two candidates were rejected; a human must guide the next repair or decide",
                     "options": ["transition --to delivering --human-guided --decided-by <human>",
                                 "transition --to planned --reason <why>", "transition --to rejected --decided-by <human>"]}
-        return {**base, "action": "resume-delivery", "actor": "coordinator", "transition_to": "delivering"}
+        merged = [
+            f for r in record["stage_results"]
+            if r["verdict"] == "fail" and r["candidate_fingerprint"] == fingerprint for f in r.get("findings", [])
+        ]
+        extra = {"findings": merged} if parallel and merged else {}
+        return {**base, "action": "resume-delivery", "actor": "coordinator", "transition_to": "delivering", **extra}
     results = [r for r in record["stage_results"] if r["candidate_fingerprint"] == fingerprint]
     failing = [r for r in results if r["verdict"] == "fail"]
     stages_needed = required_stages(record, fingerprint)
     present = {s: latest_result(record, s, fingerprint) for s in STAGE_ORDER}
+    if parallel and present["developer"] is not None and present["developer"]["verdict"] == "pass":
+        dispatch = [
+            s for s in STAGE_ORDER[1:]
+            if s in stages_needed and (present[s] is None or present[s]["verdict"] not in ("pass", "fail"))
+        ]
+        if dispatch:
+            gaps = _capability_gaps(workflow, dispatch, capabilities)
+            if gaps:
+                return _blocked_capability(base, next(s for s in dispatch if s in gaps), gaps)
+            extra = {}
+            if failing:
+                extra = {"findings_so_far": [f for r in failing for f in r.get("findings", [])],
+                         "reason": "A stage already failed; the repair is withheld until every listed stage has reported"}
+            return {**base, **_stages_action(workflow, dispatch, record, **extra)}
     if failing:
         return {**base, **_stage_action(workflow, "developer", record, repair=True,
                                         findings=[f for r in failing for f in r.get("findings", [])]),
@@ -1097,21 +1176,13 @@ def next_action(workflow, record, plan, fingerprint, capabilities=None):
         result = present[stage]
         if result is None or result["verdict"] != "pass":
             if capabilities is not None:
-                gaps = {}
-                for later in STAGE_ORDER[STAGE_ORDER.index(stage):]:
-                    if later in stages_needed and (present[later] is None or present[later]["verdict"] != "pass"):
-                        entry = next(item for item in workflow["stages"] if item["stage"] == later)
-                        needed = {entry["capability"]}
-                        if entry["isolation"] == "independent":
-                            needed.add("independent-context")
-                        absent = sorted(needed - set(capabilities))
-                        if absent:
-                            gaps[later] = absent
+                later_pending = [
+                    later for later in STAGE_ORDER[STAGE_ORDER.index(stage):]
+                    if later in stages_needed and (present[later] is None or present[later]["verdict"] != "pass")
+                ]
+                gaps = _capability_gaps(workflow, later_pending, capabilities)
                 if stage in gaps:
-                    every = sorted({cap for caps in gaps.values() for cap in caps})
-                    return {**base, "action": "blocked-capability", "actor": "human", "stage": stage,
-                            "missing": every, "missing_by_stage": gaps,
-                            "reason": f"The host cannot provide {', '.join(every)}; self-review is not a substitute"}
+                    return _blocked_capability(base, stage, gaps)
             stale_note = None
             if any(r["stage"] == stage for r in record["stage_results"]) and result is None:
                 stale_note = "Earlier results for this stage belong to a previous candidate and are stale"
@@ -1125,6 +1196,7 @@ def next_action(workflow, record, plan, fingerprint, capabilities=None):
 DEFAULT_HOSTS_DIR = Path(__file__).resolve().parent.parent.parent / "sdp-workflows" / "hosts"
 CAPABILITY_NAMES = (
     "implement", "technical-review", "security-review", "acceptance-validation", "independent-context",
+    "parallel-workers",
 )
 
 
@@ -1755,6 +1827,8 @@ def parser():
     for name in ("finding", "check", "evidence", "trigger"):
         result.add_argument(f"--{name}", action="append", default=[])
     result.add_argument("--reason")
+    result.add_argument("--parallel", action="store_true",
+                        help="this result belongs to a run-stages set; defer repair until every required stage has reported")
     disposition = commands.add_parser("disposition")
     disposition.add_argument("--trigger", required=True)
     disposition.add_argument("--disposition", required=True, choices=DISPOSITIONS)
@@ -1893,7 +1967,7 @@ def run(arguments):
             item["reason"] = arguments.reason
         updated = update_record(
             record_path,
-            lambda stored, _plan: record_result(stored, item, locked_facts(stored)["fingerprint"]),
+            lambda stored, _plan: record_result(stored, item, locked_facts(stored)["fingerprint"], arguments.parallel),
             arguments.expected_revision, plan_path,
         )
         return {"status": updated["delivery_status"], "rejected_candidates": updated["rejected_candidates"],

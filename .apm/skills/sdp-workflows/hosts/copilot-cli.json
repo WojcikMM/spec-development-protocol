@@ -12,7 +12,8 @@
     "technical-review": {"provided": "unverified", "how": "custom agent or subagent with read-only tools; not exercised"},
     "security-review": {"provided": "unverified", "how": "same mechanism as technical-review; not exercised"},
     "acceptance-validation": {"provided": "unverified", "how": "agent or subagent with read and shell tools; not exercised"},
-    "independent-context": {"provided": "unverified", "how": "needs a separate session or subagent with different permissions; not exercised"}
+    "independent-context": {"provided": "unverified", "how": "needs a separate session or subagent with different permissions; not exercised"},
+    "parallel-workers": {"provided": "unverified", "how": "concurrent subagents on one candidate; not exercised"}
   },
   "observations": [
     "apm pack output installed with `copilot plugin install` into an isolated COPILOT_HOME; 14 skills were discovered, including every SDP skill",

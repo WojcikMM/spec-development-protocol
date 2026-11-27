@@ -12,7 +12,8 @@
     "technical-review": {"provided": "unverified", "how": "subagent with read-only tools"},
     "security-review": {"provided": "unverified", "how": "subagent with read-only tools"},
     "acceptance-validation": {"provided": "unverified", "how": "subagent with read and shell tools"},
-    "independent-context": {"provided": "unverified", "how": "subagent"}
+    "independent-context": {"provided": "unverified", "how": "subagent"},
+    "parallel-workers": {"provided": "unverified", "how": "concurrent subagents on one candidate"}
   },
   "qualification": {
     "package_generated": true,

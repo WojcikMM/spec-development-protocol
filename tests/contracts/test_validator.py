@@ -112,7 +112,7 @@ class Base(unittest.TestCase):
             args.append("--human-guided")
         return self.repo.cli(package, *args)
 
-    def result(self, stage, verdict="pass", package=None, triggers=(), findings=(), reason=None):
+    def result(self, stage, verdict="pass", package=None, triggers=(), findings=(), reason=None, parallel=False):
         package = package or self.pkg
         args = ["result", "--stage", stage, "--verdict", verdict,
                 "--expected-revision", str(self.repo.revision(package))]
@@ -122,6 +122,8 @@ class Base(unittest.TestCase):
             args += ["--trigger", item]
         if reason:
             args += ["--reason", reason]
+        if parallel:
+            args.append("--parallel")
         return self.repo.cli(package, *args)
 
     def start(self, package=None):

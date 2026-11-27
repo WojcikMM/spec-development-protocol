@@ -1,7 +1,7 @@
 ---
-status: draft
-approved_by: pending
-approved_at: pending
+status: approved
+approved_by: wojcikmm-dnv
+approved_at: 2026-11-27T12:05:00+01:00
 gates: lightweight
 basis: spec/sdp-fast-delivery/DESIGN.md D11, D12, D13 (approve DESIGN.md first)
 sequenced_after: [sdp-fast-delivery-DP-5]
