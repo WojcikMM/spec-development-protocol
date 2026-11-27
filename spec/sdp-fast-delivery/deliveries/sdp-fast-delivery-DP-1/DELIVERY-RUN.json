@@ -1,0 +1,58 @@
+{
+  "schema_version": 3,
+  "run_id": "sdp-fast-delivery-DP-1-run-1",
+  "delivery_id": "sdp-fast-delivery-DP-1",
+  "delivery_status": "awaiting-acceptance",
+  "branch": null,
+  "profile": "Balanced",
+  "current_stage": "awaiting-acceptance",
+  "completed_stages": ["developer", "reviewer"],
+  "changed_paths": [
+    ".apm/agents/sdp.coordinator.agent.md",
+    ".apm/agents/sdp.orchestrator.agent.md",
+    ".apm/agents/sdp.planner.agent.md",
+    ".apm/skills/sdp-core/scripts/sdp.py",
+    ".apm/skills/sdp-delivery-process/references/process-detail.md",
+    ".apm/skills/sdp-plan-delivery/SKILL.md",
+    ".apm/skills/sdp-templates/assets/TECH.md",
+    ".apm/skills/sdp-workflows/SKILL.md",
+    ".apm/templates/TECH.md",
+    "CHANGELOG.md",
+    "README.md",
+    "docs/PROTOCOL.md",
+    "docs/REFERENCE.md",
+    "docs/WORKFLOW.md",
+    "tests/contracts/test_check_plan.py",
+    "tests/contracts/test_workflow.py"
+  ],
+  "stage_results": [
+    {
+      "stage": "developer",
+      "verdict": "pass",
+      "evidence": ["HISTORY.md"],
+      "findings": [],
+      "checks": ["run-suites contracts 181 / skills 43 / init 32 / migrate 46 / packaging 47 / release 114 green", "check-baseline, check-skills, sync-templates --check, git diff --check green", "check-plan demo: real plan exit 0; seeded XL plan exit 4"]
+    },
+    {
+      "stage": "reviewer",
+      "verdict": "pass",
+      "evidence": ["HISTORY.md"],
+      "findings": ["High (fixed): plain-text `next` crashed on string findings after main() dispatched on payload key", "Medium (fixed): glob-free protected directory pattern did not match files inside it"],
+      "checks": ["first review failed; one autonomous repair; independent re-review passed with mutation checks proving both new tests fail without the fixes"]
+    },
+    {
+      "stage": "security",
+      "verdict": "not_applicable",
+      "reason": "No security boundary changed: check-plan is read-only, reuses the existing read size caps, and glob matching is pure string comparison with no filesystem access (verified by test). No approval, secret, or trust-boundary logic touched."
+    },
+    {
+      "stage": "qa",
+      "verdict": "not_applicable",
+      "reason": "Observable behavior is fully covered by validator contract tests and the demonstration, both already reviewed; independent QA would repeat them. The plan did not mandate QA for this package."
+    }
+  ],
+  "autonomous_rejection_count": 1,
+  "pending_audit": [],
+  "acceptance": null,
+  "compliance": null
+}

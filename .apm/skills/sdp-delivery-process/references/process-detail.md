@@ -364,15 +364,28 @@ quality rejection.
 ## Human Acceptance
 
 A passing assurance sequence sets `delivery_status: awaiting-acceptance` and
-produces a brief containing:
+produces one brief of about 20 lines or fewer, in a fixed shape so a human can
+scan it:
 
-- delivered outcome and demonstration;
-- acceptance-criteria coverage;
-- review/security/QA disposition;
-- deviations and remaining risks;
-- checks and evidence references;
-- merge readiness when other packages are open or the integration branch has
-  moved.
+```text
+Outcome: <one line>
+Demo: <command or observable check>
+| AC | Evidence | Result |
+| --- | --- | --- |
+| <criterion> | <test, check, or evidence reference> | pass / fail / not run |
+Developer: <verdict>
+Reviewer: <verdict>
+Security: <verdict, or not_applicable: reason>
+QA: <verdict, or not_applicable: reason>
+Findings (Medium and above): <severity - finding - disposition, or none>
+Deviations and remaining risks: <none or list>
+Changed paths: <paths>
+Merge readiness: <when other packages are open or the integration branch has moved>
+Decide: accept | reject | correct: <text>
+```
+
+The brief cites recorded results only. Findings below Medium stay in the run
+record and are not repeated.
 
 Only an explicit human decision sets `accepted` or `rejected`. Acceptance does
 not authorize commit, merge, deployment, or selection of the next package.

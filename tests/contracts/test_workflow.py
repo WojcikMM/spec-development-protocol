@@ -256,6 +256,20 @@ class NextActionTests(Driver):
         self.result("reviewer")
         self.assertNext("request-acceptance")
 
+    def test_plain_text_next_prints_repair_findings(self):
+        self.approve()
+        self.move("delivering", caps=CAPS)
+        self.repo.edit("attempt\n")
+        self.result("developer")
+        self.result("reviewer", "fail", findings=["High: wrong output"])
+        self.move("delivering")
+        out = tv.io.StringIO()
+        with tv.contextlib.redirect_stdout(out):
+            code = sdp.main(["--repo", str(self.repo.root), "--package", self.pkg, "next", "--capabilities", CAPS])
+        self.assertEqual(0, code)
+        self.assertTrue(out.getvalue().startswith("OK "))
+        self.assertIn("High: wrong output", out.getvalue())
+
     def test_interrupt_and_resume_reads_stored_state(self):
         self.approve()
         self.move("delivering", caps=CAPS)

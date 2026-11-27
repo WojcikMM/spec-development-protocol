@@ -107,9 +107,10 @@ inside the approved outcome; a changed requirement returns to planning.
 - **Assurance is independent and proportional.** Developer validation and independent
   technical review always run. Security and QA run when a trigger or policy says they add
   evidence. A passing check is recorded as evidence, never as acceptance.
-- **A named human accepts.** The acceptance brief lists the outcome, criteria coverage, stage
-  verdicts, deviations, risks, and checks with where to find their output. Acceptance never
-  commits, merges, or deploys.
+- **A named human accepts.** The acceptance brief has one fixed, short shape: outcome and
+  demo command, a table of acceptance criteria with evidence and result, one line per stage
+  verdict, findings of Medium or above, deviations, changed paths, and merge readiness, ending
+  with `accept | reject | correct: <text>`. Acceptance never commits, merges, or deploys.
 
 ## The schema 4 preview
 

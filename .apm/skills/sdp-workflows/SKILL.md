@@ -84,10 +84,29 @@ yourself.
      prior findings, and checks, then record its verdict with the `record_with`
      command. A developer repair must change the candidate first.
    - `request-acceptance`: run `V transition --to awaiting-acceptance` and present
-     one acceptance brief: outcome and demonstration, criteria coverage, stage
-     verdicts, deviations, remaining risks, evidence references, and the capability
-     source from `V inspect` (say plainly when it was `explicit`, because that means a
-     human asserted isolation rather than a host profile verifying it).
+     one acceptance brief of about 20 lines or fewer, built only from recorded
+     results, in this fixed shape:
+
+     ```text
+     Outcome: <one line>
+     Demo: <command or observable check>
+     | AC | Evidence | Result |
+     | --- | --- | --- |
+     | <criterion> | <test, check, or evidence reference> | pass / fail / not run |
+     Developer: <verdict>
+     Reviewer: <verdict>
+     Security: <verdict, or not_applicable: reason>
+     QA: <verdict, or not_applicable: reason>
+     Findings (Medium and above): <severity - finding - disposition, or none>
+     Deviations and remaining risks: <none or list>
+     Changed paths: <paths>
+     Merge readiness: <from the read-only overlap check, or not applicable>
+     Capability source: <from `V inspect`>
+     Decide: accept | reject | correct: <text>
+     ```
+
+     Say plainly when the capability source was `explicit`, because that means a
+     human asserted isolation rather than a host profile verifying it.
    - `replan`, `resolve-block`, `escalate-to-human`, `blocked-capability`: stop and
      report the reason and options. For `blocked-capability`, list every missing
      capability the action names.

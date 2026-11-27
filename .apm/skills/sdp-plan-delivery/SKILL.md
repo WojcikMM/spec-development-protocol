@@ -59,10 +59,17 @@ change, how it is verified, and what requires coming back for approval.
    replanning is required for new dependencies, public contract changes, expanded
    data or security boundaries, destructive operations, weakened criteria, or paths
    outside the boundary.
+11. **Check the plan** before reporting it ready:
+   `python <sdp-core>/scripts/sdp.py --repo <repo> --package <package> --json check-plan`.
+   It is read-only and reads policy bullets from `.github/TECH.md` when present.
+   Fix every Critical or High finding (exit code 4) and check again; an XL size or
+   Open uncertainty means splitting or more design, not editing the table. Report
+   any remaining Medium or Low finding with the plan.
 
 ## Output
 
-`spec/<slug>/deliveries/<id>/PLAN.md` as `draft`, with approval fields `pending`.
+`spec/<slug>/deliveries/<id>/PLAN.md` as `draft`, with approval fields `pending`,
+and the `check-plan` result (no Critical or High finding).
 Do not approve it and do not write product code. Approval is recorded later, when
 the user approves (for example with the validator's `approve --by <human>`), and
 any edit to the plan afterwards voids that approval.

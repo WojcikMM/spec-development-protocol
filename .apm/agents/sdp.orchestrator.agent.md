@@ -128,14 +128,25 @@ and only its pointer fields. Summaries, verdicts, and blocks never go to
 ## Acceptance
 
 On passing required assurance, set
-`delivery_status: awaiting-acceptance` and present:
+`delivery_status: awaiting-acceptance` and present one acceptance brief of
+about 20 lines or fewer, in this fixed shape:
 
-- outcome and demonstration;
-- AC coverage;
-- review/security/QA disposition;
-- checks and evidence references;
-- deviations and remaining risks;
-- merge readiness from the read-only overlap check, when applicable.
+```text
+Outcome: <one line>
+Demo: <command or observable check>
+| AC | Evidence | Result |
+| --- | --- | --- |
+| <criterion> | <test, check, or evidence reference> | pass / fail / not run |
+Developer: <verdict>
+Reviewer: <verdict>
+Security: <verdict, or not_applicable: reason>
+QA: <verdict, or not_applicable: reason>
+Findings (Medium and above): <severity - finding - disposition, or none>
+Deviations and remaining risks: <none or list>
+Changed paths: <paths>
+Merge readiness: <from the read-only overlap check, or not applicable>
+Decide: accept | reject | correct: <text>
+```
 
 On explicit acceptance, set `delivery_status: accepted`. Feature completion is
 derived from accepted packages; do not edit backlog or epic status. Acceptance

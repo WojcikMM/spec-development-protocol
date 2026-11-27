@@ -57,6 +57,23 @@ repository and is checked against it by `tests/release/test_docs.py`.
 | `sdp-templates` | Generated copies of the templates (APM cannot package `.apm/templates/` directly) |
 | `sdp-delivery-process` | The full text of the stable delivery process (profiles, assurance triggers, state, parallel delivery, acceptance, feedback routing), loaded on demand instead of with every conversation |
 
+## Validator commands
+
+The `sdp-core` validator is `python <installed skills>/sdp-core/scripts/sdp.py`. Every
+command takes `--repo <path>` and `--json`; package commands also take
+`--package spec/<slug>/deliveries/<delivery-id>`. The full contract is in
+[PROTOCOL.md](PROTOCOL.md).
+
+| Command | Purpose |
+| --- | --- |
+| `check-plan` | Read-only plan check before approval: findings `{rule, severity, message, location}`; exit 4 on any Critical or High finding. `--tech <path>` overrides `.github/TECH.md` for the optional protected, security-trigger, and doc-sync bullets |
+| `next`, `inspect`, `validate` | Read-only: the next required action, the record summary, the record check |
+| `approve`, `transition`, `result`, `disposition` | Record a plan approval, a status change, a stage verdict, or a trigger disposition |
+| `feature-next`, `approve-artifact` | Feature gates: the next feature-level action and a human's artifact approval |
+
+Exit codes: 0 success, 1 invalid record, 2 usage or environment error, 3 stale writer or
+lock conflict, 4 `check-plan` found a Critical or High finding.
+
 ## Templates
 
 | Template | Purpose |

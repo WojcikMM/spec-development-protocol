@@ -29,6 +29,27 @@ Give each worker the matching skill named by `next` (`sdp-implement`,
 `sdp-technical-review`, `sdp-security-review`, or `sdp-acceptance-validation`).
 Record only the verdicts they return.
 
+At `request-acceptance`, present the brief in the fixed shape the skill defines
+(about 20 lines or fewer, from recorded results only):
+
+```text
+Outcome: <one line>
+Demo: <command or observable check>
+| AC | Evidence | Result |
+| --- | --- | --- |
+| <criterion> | <test, check, or evidence reference> | pass / fail / not run |
+Developer: <verdict>
+Reviewer: <verdict>
+Security: <verdict, or not_applicable: reason>
+QA: <verdict, or not_applicable: reason>
+Findings (Medium and above): <severity - finding - disposition, or none>
+Deviations and remaining risks: <none or list>
+Changed paths: <paths>
+Merge readiness: <from the read-only overlap check, or not applicable>
+Capability source: <from `inspect`>
+Decide: accept | reject | correct: <text>
+```
+
 ## Constraints
 
 - Use `--host copilot-cli` or `--host claude-code` with both `next` and `transition`

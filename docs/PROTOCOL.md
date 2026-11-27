@@ -210,8 +210,9 @@ Dependency budget: zero third-party runtime dependencies. Consequences:
   acceptance brief must say validation was unavailable. Compliance requires it.
 
 All validator entry points use explicit exit codes: 0 success, 1 invalid
-records, 2 usage or environment error, 3 stale writer or lock conflict. Output
-is machine-readable JSON on request.
+records, 2 usage or environment error, 3 stale writer or lock conflict, 4 a
+`check-plan` finding of Critical or High severity. Output is machine-readable
+JSON on request.
 
 ## Legacy Migration Range
 
@@ -323,6 +324,31 @@ Upstream gate artifacts are not hashed into the plan: editing an approved PRD or
 design later does not void an approved plan, which is why shared specs are frozen
 during delivery. Gate authoring stays with the existing gate agents for now.
 
+### Plan check before approval
+
+`check-plan` reviews a draft plan before a human approves it. It is deterministic and
+read-only: it never writes the plan, the run record, or `ACTIVE.md`, and it does not
+change approval or fingerprint semantics. It prints `{"ok", "findings"}` with `--json`,
+where each finding is `{rule, severity, message, location}`, and a short summary
+otherwise. It exits 4 when any finding is Critical or High, and 0 otherwise.
+
+| Rule | Severity |
+| --- | --- |
+| `section_missing`: Outcome and Demonstration, Delivery Shape, Change Boundary, Work, Verification, or Autonomy and Escalation is absent (headings match case-insensitively by prefix) | High |
+| `plan_frontmatter`: the frontmatter is missing or unreadable | High |
+| `size_xl`, `uncertainty_open`: Size XL or Uncertainty Open in the Delivery Shape table or frontmatter | Critical |
+| `verification_missing`: the Verification table has no row with a real check | High |
+| `ac_unverified`: an acceptance criterion has no verification row (rows naming `AC<n>` are matched by number; otherwise rows are counted) | High |
+| `verification_evidence`: a row's Evidence/check cell is empty or a placeholder | High |
+| `protected_path`: an allowed path matches a `TECH.md` `Protected paths:` glob | High |
+| `security_risk`: Risk is Low while an allowed path matches a `Security trigger paths:` glob | High |
+| `doc_sync`: an allowed path matches a `Doc sync:` source glob and the required path is not allowed | Medium |
+
+The three policy bullets are optional in `TECH.md` section 5 (`--tech <path>`
+overrides the default `.github/TECH.md`); a rule whose bullet is absent or still a
+placeholder is skipped. Globs are matched as strings and never resolved against the
+filesystem. Plans in an older layout produce findings, not errors.
+
 ## Host Capabilities
 
 A workflow lists the capabilities a host must provide: `implement`,
@@ -354,7 +380,7 @@ Existing commands keep working; the legacy installers are retired (see
 | --- | --- |
 | `/discover-tech` | unchanged (gate authoring stays with agents) |
 | `/create-prd`, `/refine-backlog`, `/design-system` | unchanged entry points; approval moves to `approve-artifact` |
-| `/plan-task` | the `sdp-plan-delivery` skill, then `approve --by <human>` |
+| `/plan-task` | the `sdp-plan-delivery` skill, `check-plan`, then `approve --by <human>` |
 | `/deliver`, `/deliver inspect`, `/deliver resume`, `/deliver reject` | `/run-workflow` (preview): `next`, `inspect`, `transition --to rejected` |
 | `/implement` | the `sdp-implement` and `write-tests` skills |
 | `/run-review` | the `sdp-technical-review` skill |
@@ -424,3 +450,4 @@ Grade real output with
 | Path escape refused | `test_path_traversal_and_symlink_escape_refused` |
 | Unpreserved pending audits | `test_pending_audit_survives_transitions` |
 | Shared specs read-only in delivery | `test_validator_never_writes_shared_specs` |
+| Plan check is read-only and never crashes | `test_check_plan_is_read_only`, `test_every_plan_in_the_repository_is_checked_without_exception` |

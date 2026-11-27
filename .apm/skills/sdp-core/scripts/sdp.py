@@ -8,6 +8,7 @@ prove who edited a file; see docs/PROTOCOL.md.
 import argparse
 import contextlib
 import datetime
+import fnmatch
 import hashlib
 import json
 import os
@@ -38,7 +39,7 @@ EPIC_POLICIES = ("risk-based", "per-story", "epic-level", "waived")
 DISPOSITIONS = ("confirmed", "not_present", "accepted_risk")
 AGENT_PREFIXES = ("sdp.",)
 
-EXIT_OK, EXIT_INVALID, EXIT_USAGE, EXIT_CONFLICT = 0, 1, 2, 3
+EXIT_OK, EXIT_INVALID, EXIT_USAGE, EXIT_CONFLICT, EXIT_FINDINGS = 0, 1, 2, 3, 4
 
 TRIGGER_RE = re.compile(r"^(security|qa):[A-Za-z0-9._-]+$")
 TOKEN_RE = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -1356,6 +1357,359 @@ def approve_artifact(repo, relative, by, expected_fingerprint):
     return {"approved": relative}
 
 
+# --- plan check -----------------------------------------------------------
+
+SEVERITIES = ("Critical", "High", "Medium", "Low")
+BLOCKING_SEVERITIES = ("Critical", "High")
+REQUIRED_PLAN_SECTIONS = (
+    ("outcome", "Outcome and Demonstration"),
+    ("delivery shape", "Delivery Shape"),
+    ("change boundary", "Change Boundary"),
+    ("work", "Work"),
+    ("verification", "Verification"),
+    ("autonomy", "Autonomy and Escalation"),
+)
+HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+TABLE_ROW_RE = re.compile(r"^\s*\|(.*)\|\s*$")
+TABLE_RULE_RE = re.compile(r"^\s*\|?\s*:?-{3,}")
+BULLET_RE = re.compile(r"^(\s*)(?:[-*+]|\d+[.)])\s+(.*)$")
+LABEL_RE = re.compile(r"^\*{0,2}([^*:`]+?)\*{0,2}\s*:\s*(.*)$")
+AC_REF_RE = re.compile(r"\bAC[\s#-]*(\d+)\b", re.IGNORECASE)
+BACKTICK_RE = re.compile(r"`([^`]+)`")
+ANGLE_PLACEHOLDER_RE = re.compile(r"^<[^>]*>$")
+GLOB_CHARS = "*?["
+
+
+def _finding(rule, severity, message, location):
+    return {"rule": rule, "severity": severity, "message": message, "location": location}
+
+
+def _norm_title(text):
+    text = re.sub(r"[*_`]", "", text).strip().lower()
+    text = re.sub(r"^\d+[.)]\s*", "", text)
+    return re.sub(r"\s+", " ", text)
+
+
+def _cell_placeholder(value):
+    value = value.strip().strip("*_` ").strip()
+    return is_placeholder(value) or bool(ANGLE_PLACEHOLDER_RE.match(value))
+
+
+def _plan_sections(lines, first_line):
+    """Headings of level 2 or deeper; each section spans until the next heading of the same or higher level."""
+    headings, fenced = [], False
+    for index, line in enumerate(lines):
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+            continue
+        match = None if fenced else HEADING_RE.match(line)
+        if match and len(match.group(1)) >= 2:
+            headings.append((index, len(match.group(1)), match.group(2)))
+    sections = []
+    for position, (index, level, title) in enumerate(headings):
+        end = len(lines)
+        for later, later_level, _ in headings[position + 1:]:
+            if later_level <= level:
+                end = later
+                break
+        body = [(number + first_line, lines[number]) for number in range(index + 1, end)]
+        sections.append({"key": _norm_title(title), "line": index + first_line, "lines": body})
+    return sections
+
+
+def _find_section(sections, key):
+    for section in sections:
+        if section["key"] == key or section["key"].startswith(key + " "):
+            return section
+    return None
+
+
+def _labelled_block(lines, label_test):
+    """The first bullet whose bold or plain label passes label_test, with its inline value and nested lines."""
+    for position, (number, line) in enumerate(lines):
+        bullet = BULLET_RE.match(line)
+        if not bullet:
+            continue
+        label = LABEL_RE.match(bullet.group(2).strip())
+        if not label or not label_test(_norm_title(label.group(1))):
+            continue
+        indent = len(bullet.group(1).expandtabs())
+        nested = []
+        for later_number, later in lines[position + 1:]:
+            if not later.strip():
+                continue
+            later_bullet = BULLET_RE.match(later)
+            if later_bullet and len(later_bullet.group(1).expandtabs()) <= indent:
+                break
+            if not later_bullet and len(later) - len(later.lstrip()) <= indent:
+                break
+            nested.append((later_number, later))
+        return {"line": number, "value": label.group(2).strip(), "nested": nested}
+    return None
+
+
+def _top_items(lines):
+    """Bullet or numbered items at the shallowest indentation of the given lines."""
+    items = []
+    for number, line in lines:
+        bullet = BULLET_RE.match(line)
+        if bullet:
+            items.append((len(bullet.group(1).expandtabs()), number, bullet.group(2).strip()))
+    if not items:
+        return []
+    shallowest = min(item[0] for item in items)
+    return [(number, text) for indent, number, text in items if indent == shallowest]
+
+
+def _path_tokens(text):
+    spans = BACKTICK_RE.findall(text)
+    tokens = spans if spans else re.split(r"[,;]", text)
+    paths = []
+    for token in tokens:
+        token = token.strip().rstrip(".;,").strip()
+        if not token or " " in token or _cell_placeholder(token):
+            continue
+        paths.append(token)
+    return paths
+
+
+def _norm_path(value):
+    value = value.strip().replace("\\", "/")
+    while value.startswith("./"):
+        value = value[2:]
+    return value
+
+
+def _glob_base(value):
+    cut = min([value.find(char) for char in GLOB_CHARS if char in value] or [len(value)])
+    return value[:cut].rstrip("/")
+
+
+def paths_overlap(allowed, pattern):
+    """Pure string test: could a file in the allowed entry also match the pattern? Never touches the filesystem."""
+    allowed, pattern = _norm_path(allowed), _norm_path(pattern)
+    if not allowed or not pattern:
+        return False
+    allowed_base, pattern_base = _glob_base(allowed), _glob_base(pattern)
+    if fnmatch.fnmatchcase(allowed, pattern) or fnmatch.fnmatchcase(allowed.rstrip("/"), pattern):
+        return True
+    if allowed_base and fnmatch.fnmatchcase(allowed_base, pattern):
+        return True
+    if not allowed_base:
+        return True
+    if pattern_base == pattern.rstrip("/") and (allowed == pattern_base or allowed.startswith(pattern_base + "/")):
+        return True
+    return pattern_base == allowed_base or pattern_base.startswith(allowed_base + "/")
+
+
+def path_covered(path, allowed_entries):
+    path = _norm_path(path)
+    for allowed in allowed_entries:
+        allowed = _norm_path(allowed)
+        if not allowed:
+            continue
+        if fnmatch.fnmatchcase(path, allowed) or fnmatch.fnmatchcase(path, allowed.rstrip("/")):
+            return True
+        base = _glob_base(allowed)
+        if not base or path == base or path.startswith(base + "/"):
+            return True
+    return False
+
+
+def _policy_text(block):
+    """The bullet's inline value and nested lines; a value still starting with '<' is an unfilled placeholder."""
+    if not block or block["value"].startswith("<"):
+        return ""
+    return " ".join([block["value"]] + [line for _, line in block["nested"]])
+
+
+def parse_tech_policy(tech_text):
+    """Optional TECH.md bullets: `Protected paths:`, `Security trigger paths:`, `Doc sync: <glob> -> <path>`."""
+    policy = {"protected": [], "security": [], "doc_sync": []}
+    if not tech_text:
+        return policy
+    lines = list(enumerate(tech_text.replace("\r\n", "\n").split("\n"), 1))
+    for name, label in (("protected", "protected paths"), ("security", "security trigger paths")):
+        text = _policy_text(_labelled_block(lines, lambda title, label=label: title == label))
+        policy[name] = _path_tokens(text) if text else []
+    text = _policy_text(_labelled_block(lines, lambda title: title == "doc sync"))
+    if text:
+        spans = BACKTICK_RE.findall(text)
+        for rule in spans if spans else re.split(r"[;,]", text):
+            if "->" not in rule:
+                continue
+            source, required = (part.strip() for part in rule.split("->", 1))
+            if source and required and not _cell_placeholder(source) and not _cell_placeholder(required):
+                policy["doc_sync"].append((source, required))
+    return policy
+
+
+def _shape_values(meta, section):
+    values = []
+    for key in ("size", "risk", "uncertainty"):
+        if isinstance(meta.get(key), str):
+            values.append((key, meta[key], "PLAN.md frontmatter"))
+    for number, line in section["lines"] if section else []:
+        row = TABLE_ROW_RE.match(line)
+        if row and not TABLE_RULE_RE.match(line):
+            cells = row.group(1).split("|")
+            if len(cells) >= 2:
+                values.append((_norm_title(cells[0]), cells[1], f"PLAN.md:{number}"))
+            continue
+        bullet = BULLET_RE.match(line)
+        label = LABEL_RE.match(bullet.group(2).strip()) if bullet else None
+        if label:
+            values.append((_norm_title(label.group(1)), label.group(2), f"PLAN.md:{number}"))
+    return values
+
+
+def _first_word(value):
+    match = re.match(r"[A-Za-z]+", value.strip().strip("*_` "))
+    return match.group(0) if match else ""
+
+
+def _acceptance_items(sections):
+    outcome = _find_section(sections, "outcome")
+    if outcome:
+        block = _labelled_block(outcome["lines"], lambda title: "acceptance criteria" in title or "acceptance behaviors" in title)
+        if block:
+            items = _top_items(block["nested"])
+            if items:
+                return items
+            if not _cell_placeholder(block["value"]):
+                return [(block["line"], block["value"])]
+            return []
+    section = _find_section(sections, "acceptance criteria")
+    return _top_items(section["lines"]) if section else []
+
+
+def _verification_rows(section):
+    rows = []
+    lines = section["lines"]
+    for position, (number, line) in enumerate(lines):
+        row = TABLE_ROW_RE.match(line)
+        if not row or TABLE_RULE_RE.match(line):
+            continue
+        following = lines[position + 1][1] if position + 1 < len(lines) else ""
+        if TABLE_RULE_RE.match(following):
+            continue
+        rows.append((number, [cell.strip() for cell in row.group(1).split("|")]))
+    return rows
+
+
+def _allowed_paths(sections):
+    boundary = _find_section(sections, "change boundary")
+    if boundary:
+        block = _labelled_block(boundary["lines"], lambda title: title.startswith("allowed paths"))
+        if block:
+            text = " ".join([block["value"]] + [line for _, line in block["nested"]])
+            return _path_tokens(text), f"PLAN.md:{block['line']}"
+    section = _find_section(sections, "allowed paths")
+    if section:
+        return _path_tokens(" ".join(line for _, line in section["lines"])), f"PLAN.md:{section['line']}"
+    return [], "PLAN.md"
+
+
+def check_plan(plan_text, tech_text=None):
+    """Deterministic, read-only plan review. Returns findings; never raises on malformed Markdown."""
+    if len(plan_text.encode("utf-8")) > MAX_PLAN_BYTES:
+        raise invalid("file_too_large", f"PLAN.md exceeds {MAX_PLAN_BYTES} bytes")
+    findings = []
+    text = plan_text.replace("\r\n", "\n")
+    meta, body = {}, text
+    try:
+        front, body = split_plan(text)
+        meta = parse_frontmatter(front)
+    except ProtocolError as error:
+        findings.append(_finding("plan_frontmatter", "High", error.message, "PLAN.md:1"))
+    first_line = text[:len(text) - len(body)].count("\n") + 1
+    sections = _plan_sections(body.split("\n"), first_line)
+
+    for key, title in REQUIRED_PLAN_SECTIONS:
+        if not _find_section(sections, key):
+            findings.append(_finding("section_missing", "High", f"Required section '{title}' is missing", "PLAN.md"))
+
+    risk = None
+    for name, value, location in _shape_values(meta, _find_section(sections, "delivery shape")):
+        word = _first_word(value)
+        if name == "size" and word.upper() == "XL":
+            findings.append(_finding("size_xl", "Critical", "Size XL must be split before approval", location))
+        elif name == "uncertainty" and word.lower() == "open":
+            findings.append(_finding("uncertainty_open", "Critical", "Open uncertainty returns to backlog or design", location))
+        elif name == "risk" and word and risk is None:
+            risk = word.lower()
+
+    verification = _find_section(sections, "verification")
+    if verification:
+        real_rows = []
+        for number, cells in _verification_rows(verification):
+            if all(_cell_placeholder(cell) for cell in cells):
+                continue
+            real_rows.append((number, cells))
+            evidence = cells[1] if len(cells) > 1 else ""
+            if _cell_placeholder(evidence):
+                findings.append(_finding(
+                    "verification_evidence", "High",
+                    f"Verification row '{cells[0].strip()}' has no command or observable check", f"PLAN.md:{number}"))
+        criteria = _acceptance_items(sections)
+        referenced = {int(ref) for _, cells in real_rows for ref in AC_REF_RE.findall(cells[0])}
+        if not real_rows:
+            findings.append(_finding(
+                "verification_missing", "High", "The Verification table has no rows with real checks",
+                f"PLAN.md:{verification['line']}"))
+        elif referenced:
+            for index, (number, criterion) in enumerate(criteria, 1):
+                if index not in referenced:
+                    findings.append(_finding(
+                        "ac_unverified", "High", f"Acceptance criterion {index} has no verification row", f"PLAN.md:{number}"))
+        elif len(criteria) > len(real_rows):
+            findings.append(_finding(
+                "ac_unverified", "High",
+                f"{len(criteria)} acceptance criteria but only {len(real_rows)} verification row(s)",
+                f"PLAN.md:{verification['line']}"))
+
+    allowed, allowed_location = _allowed_paths(sections)
+    policy = parse_tech_policy(tech_text)
+    for path in allowed:
+        for pattern in policy["protected"]:
+            if paths_overlap(path, pattern):
+                findings.append(_finding(
+                    "protected_path", "High", f"Allowed path '{path}' matches protected path '{pattern}'", allowed_location))
+        if risk == "low":
+            for pattern in policy["security"]:
+                if paths_overlap(path, pattern):
+                    findings.append(_finding(
+                        "security_risk", "High",
+                        f"Risk is Low but allowed path '{path}' matches security trigger path '{pattern}'", allowed_location))
+    for source, required in policy["doc_sync"]:
+        if any(paths_overlap(path, source) for path in allowed) and not path_covered(required, allowed):
+            findings.append(_finding(
+                "doc_sync", "Medium", f"Paths matching '{source}' require '{required}' in the allowed paths", allowed_location))
+
+    return sorted(findings, key=lambda item: SEVERITIES.index(item["severity"]))
+
+
+def check_plan_command(repo, plan_path, tech_option):
+    if tech_option:
+        tech_path = Path(tech_option)
+        tech_path = tech_path if tech_path.is_absolute() else repo / tech_path
+        if not tech_path.is_file():
+            raise ProtocolError(EXIT_USAGE, "tech_missing", f"No such TECH file: {tech_option}")
+    else:
+        tech_path = repo / ".github" / "TECH.md"
+    tech_text = read_limited(tech_path, MAX_PLAN_BYTES) if tech_path.is_file() else None
+    findings = check_plan(read_limited(plan_path, MAX_PLAN_BYTES), tech_text)
+    return {"ok": not any(item["severity"] in BLOCKING_SEVERITIES for item in findings), "findings": findings}
+
+
+def format_findings(findings):
+    counts = {name: sum(1 for item in findings if item["severity"] == name) for name in SEVERITIES}
+    blocking = counts["Critical"] + counts["High"]
+    head = ("FAIL" if blocking else "OK") + " check-plan: " + ", ".join(f"{counts[name]} {name}" for name in SEVERITIES)
+    rows = [f"  {item['severity']} [{item['rule']}] {item['location']}: {item['message']}" for item in findings]
+    return "\n".join([head] + rows)
+
+
 # --- command line ---------------------------------------------------------
 
 def parser():
@@ -1407,6 +1761,8 @@ def parser():
     disposition.add_argument("--by", required=True)
     disposition.add_argument("--reason")
     disposition.add_argument("--expected-revision", type=int, required=True)
+    checker = commands.add_parser("check-plan", help="report plan defects before approval (read-only)")
+    checker.add_argument("--tech", default=None, help="TECH.md with policy bullets (default: .github/TECH.md when present)")
     return root
 
 
@@ -1427,6 +1783,8 @@ def run(arguments):
     plan_path, record_path = package_dir / "PLAN.md", package_dir / "DELIVERY-RUN.json"
     if not plan_path.is_file():
         raise ProtocolError(EXIT_USAGE, "plan_missing", "PLAN.md is missing")
+    if arguments.command == "check-plan":
+        return check_plan_command(repo, plan_path, arguments.tech)
     plan = parse_plan(read_limited(plan_path, MAX_PLAN_BYTES))
     record = read_record(record_path)
     command = arguments.command
@@ -1576,12 +1934,14 @@ def main(argv=None):
     try:
         outcome = run(arguments)
         payload = {"ok": True, **outcome}
-        code = EXIT_OK
+        code = EXIT_OK if payload["ok"] else EXIT_FINDINGS
     except ProtocolError as error:
         payload = {"ok": False, "error": error.error, "message": error.message}
         code = error.code
     if arguments.json:
         print(json.dumps(payload))
+    elif arguments.command == "check-plan" and "findings" in payload:
+        print(format_findings(payload["findings"]))
     elif payload["ok"]:
         print("OK " + json.dumps({k: v for k, v in payload.items() if k != "ok"}))
     else:

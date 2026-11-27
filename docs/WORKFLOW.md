@@ -115,12 +115,21 @@ the next package.
 
 ## Evidence and acceptance
 
-The acceptance brief states the delivered outcome and demonstration, acceptance-criteria
-coverage, the review, security, and QA disposition, deviations and remaining risks, the checks
-run and where their output is, and merge readiness when other packages are open. A passing
+The acceptance brief has one fixed shape of about 20 lines or fewer: the outcome and its demo
+command; an acceptance-criteria table (AC, evidence, result); one line per stage verdict
+(developer, reviewer, security, QA); findings of Medium severity or above; deviations and
+remaining risks; changed paths; and merge readiness. It ends with the options
+`accept | reject | correct: <text>`. A passing
 assurance sequence never accepts anything: only a named human accepts, rejects, or describes
 a correction. A correction inside the approved outcome and boundary is repaired and rechecked;
 a changed requirement returns to planning.
+
+Before a plan is approved, the planner runs the read-only `sdp.py check-plan` on it and fixes
+every Critical or High finding (missing sections, an acceptance criterion without a
+verification row, a verification row without a check, XL size or Open uncertainty, a
+protected path in the boundary, Low risk on a security-trigger path). Medium findings, such as
+a `TECH.md` doc-sync rule, are reported with the plan. See
+[PROTOCOL.md](PROTOCOL.md#plan-check-before-approval).
 
 ## Parallel delivery with Git worktrees
 

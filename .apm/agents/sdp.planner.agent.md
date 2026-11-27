@@ -41,6 +41,9 @@ references an existing contract and design.
 9. Allocate a unique delivery ID, write
    `spec/<slug>/deliveries/<delivery-id>/PLAN.md` as `draft`, and point
    `ACTIVE.md` at it with Gate 4. Change only its pointer fields.
+10. Run the read-only `sdp.py check-plan` on the package before reporting the
+    plan ready. Fix every Critical or High finding and run it again; report any
+    remaining Medium or Low finding.
 
 If size is XL or uncertainty is Open, stop and recommend splitting or further
 design. Do not add model mappings, resource counters, file manifests, upstream

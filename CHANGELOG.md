@@ -8,6 +8,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ## [Unreleased]
 
+### Added
+
+- `sdp.py check-plan`: a deterministic, read-only plan check to run before approval.
+  It reports `{rule, severity, message, location}` findings for missing plan sections,
+  acceptance criteria without verification rows, verification rows without a check,
+  XL size or Open uncertainty, protected paths in the boundary, Low risk on a
+  security-trigger path, and `TECH.md` doc-sync rules. It exits 4 on any Critical or
+  High finding. `TECH.md` section 5 gains optional `Protected paths:`,
+  `Security trigger paths:`, and `Doc sync:` bullets; `sdp-plan-delivery` and
+  `sdp.planner` run the check before reporting a plan ready.
+
+### Changed
+
+- The acceptance brief has one fixed shape of about 20 lines (outcome and demo, an
+  AC/evidence/result table, one line per stage verdict, findings of Medium or above,
+  deviations, changed paths, merge readiness) ending with
+  `accept | reject | correct: <text>`, in `sdp.orchestrator`, `sdp.coordinator`,
+  `sdp-workflows`, and the `sdp-delivery-process` reference.
+
 ## [0.6.0] - 2026-11-10
 
 First stable release of the schema-4 line, numbered with the 0.x line the released tags
