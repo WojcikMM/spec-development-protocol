@@ -89,12 +89,12 @@ Clone or download the repository, create `.github/` in your project, and copy th
 
 | Requirement | Notes |
 | --- | --- |
-| Visual Studio Code with the GitHub Copilot extension and Agent Mode | Needed for the stable `/deliver` prompts. A Copilot subscription is required. VS Code was not tested; only GitHub Copilot CLI has any recorded observation. |
+| Visual Studio Code with the GitHub Copilot extension and Agent Mode | Needed for the `/deliver` prompts. A Copilot subscription is required. VS Code was not tested; only GitHub Copilot CLI has any recorded observation. |
 | Python 3.9 or newer and Git | For the shipped scripts (validator, init, migration), which use only the standard library. Observed on Python 3.9 (locally), 3.11, 3.12, and 3.13; the GitHub 3.9 CI job passed on run 42222480747. |
 | APM | To install through APM: APM's own requirements (its standalone installer, or `pip` with Python 3.10 or newer). To build or pack this package: APM 0.29.0, the version pinned in `scripts/release-tools.json`. |
 
-Without Python the validator-backed schema 4 workflow is blocked with an explicit message;
-the stable prompts keep working. The validator checks records and enforces transitions; it is
+Without Python the validator-backed `/deliver` workflow is blocked with an explicit message;
+the manual prompts keep working. The validator checks records and enforces transitions; it is
 not a sandbox, approver names are asserted strings, and it cannot prove who reviewed what (see
 [PROTOCOL.md](PROTOCOL.md)).
 

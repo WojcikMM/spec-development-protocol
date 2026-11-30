@@ -10,6 +10,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- Parallel assurance for schema 4 deliveries. On a host whose capabilities include the
+  new `parallel-workers` capability, `sdp.py next` returns a `run-stages` action listing
+  every required independent stage still pending, and `sdp.py result --parallel` defers
+  the return to repair until every listed stage has reported, so a failure yields one
+  repair carrying all findings. The rejected-candidate ceiling counts one rejection per
+  candidate. Hosts without the capability keep the sequential `run-stage` order. The
+  `copilot-cli` and `claude-code` profiles list `parallel-workers` as `unverified`.
+  Custom host profiles must now declare `parallel-workers` (host profile validation
+  requires the exact capability set).
+
 - `sdp.py check-plan`: a deterministic, read-only plan check to run before approval.
   It reports `{rule, severity, message, location}` findings for missing plan sections,
   acceptance criteria without verification rows, verification rows without a check,
@@ -19,13 +29,104 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   `Security trigger paths:`, and `Doc sync:` bullets; `sdp-plan-delivery` and
   `sdp.planner` run the check before reporting a plan ready.
 
+- Fast lane. A new `PLAN-LITE.md` template (about 15 lines: outcome, non-goals, acceptance
+  criteria, `basis:`, allowed paths, verification, autonomy) and `lane: fast` plans for
+  size S, risk Low, uncertainty Resolved changes with no upstream artifacts.
+  `check-plan` accepts the lite sections but reports High for any other size, risk, or
+  uncertainty, a missing or placeholder `basis`, and a security-trigger path without
+  Moderate or higher risk. Plan approval in the feature workflow accepts a fast-lane
+  plan with a real `basis` under the same rules as `gates: lightweight`, and refuses a
+  fast-lane plan that is not size S, risk Low, uncertainty Resolved, or that touches a
+  protected or security-trigger path (`fast_lane_ineligible`), so eligibility is enforced
+  at approval and in `check-plan`; independent
+  review and human acceptance are unchanged. `/plan-task --fast`, `/deliver`,
+  `sdp.planner`, and `sdp-plan-delivery` document it.
+
+- Design on demand. A full plan may set `design: not-required` with a `design_reason`;
+  feature plan approval then does not wait for the DESIGN gate, and `check-plan`
+  reports Medium when the boundary names contract, schema, or migration paths and High
+  for a missing reason. An unknown `lane` or `design` value is refused.
+
 ### Changed
+
+- A `basis` or `design_reason` must now hold at least two distinct alphanumeric words
+  that are not placeholder words, after invisible format characters (such as zero-width
+  spaces) are removed; `TBD TBD TBD` and `pending...` are refused. `check-plan` and plan
+  approval normalize allowed and policy paths (`..`, `.`, `//`, backslashes, case) before
+  matching, treat an empty or `.` allowed path as the whole repository, report absolute or
+  root-escaping allowed paths as `path_escape`, and limit the `design_contradiction` test
+  exemption to a leading test directory. Allowed paths are parsed one entry per bullet or
+  table cell (annotations, parentheticals, and text around backticked paths are scanned,
+  never discarded; `**`, `*`, and `.` are whole-repository paths), policy and allowed lists
+  split outside braces so `{a,b}` expands, overlap is decided segment by segment (`**`
+  spans segments; `README.md` does not overlap `**/auth/**`), a fast-lane entry that is
+  not one path or glob per item is a High `path_unparsed` finding that blocks fast lane,
+  and fast-lane approval without `.github/TECH.md` reports in `notes`
+  that no path policy was applied. A glob without a `/` (`*.sql`, `*.env`) matches at any
+  depth on either side, and a slash-less policy pattern matches at any depth even when it is
+  a literal name (`.env`, `Dockerfile`, a bare directory such as `auth`), only bare
+  code-fence lines are skipped (text after a fence marker is an entry, and is
+  `path_unparsed` in the fast lane), a fast-lane entry is exactly one path or glob with no
+  note after it (a parenthetical or a note after ` - ` could hide an extensionless policy
+  name), and a bare parenthetical bullet such as `(none)` is ignored next to real paths.
 
 - The acceptance brief has one fixed shape of about 20 lines (outcome and demo, an
   AC/evidence/result table, one line per stage verdict, findings of Medium or above,
   deviations, changed paths, merge readiness) ending with
-  `accept | reject | correct: <text>`, in `sdp.orchestrator`, `sdp.coordinator`,
+  `accept | reject | correct: <text>`, in `sdp.coordinator`,
   `sdp-workflows`, and the `sdp-delivery-process` reference.
+
+  ### Removed
+
+  - **Breaking: the `sdp.orchestrator` agent is removed.** `/deliver` now routes to the
+    `sdp.coordinator` agent, which follows the schema 4 validator (the `sdp-workflows` skill),
+    so there is one delivery engine. Anything that invoked `sdp.orchestrator` by name (a custom
+    prompt, an agent handoff) must point at `sdp.coordinator` or `/deliver`; the planner handoff
+    and every shipped reference already do. The orchestrator wrote schema 3 run records; the
+    coordinator writes schema 4 and refuses to write a schema 3 record. The advanced actions keep
+    their commands: `/deliver --profile compliance`, `resume`, `inspect`, and `reject` map to
+    `approve --profile Compliance` or `raise-profile`, `next`, `inspect`, and `transition --to
+    rejected` (`docs/PROTOCOL.md#command-mapping`). `/run-workflow` stays as an alias of
+    `/deliver`. See `docs/UPGRADING.md`.
+
+  ### Added (delivery engine)
+
+  - `sdp.py raise-profile --to <profile> --expected-revision <n>` raises the assurance profile
+    of an open package (never lowers it; refused while awaiting acceptance and after a
+    decision). It backs `/deliver --profile compliance` after the first approval.
+  - `sdp.py inspect` and `validate` read a schema 3 record as read-only history (`legacy: true`,
+    stage verdicts, a conversion hint when open); feature progress and `sequenced_after` count an
+    accepted schema 3 package; every command that writes refuses a schema 3 record with
+    `legacy_record`. Candidate identity includes the `.sdp-backup/` folder that `sdp-migrate`
+    writes (unless Git ignores it), so a forged backup or journal is visible to assurance.
+  - `sdp-migrate` converts an open schema 3 package in `planned` or `awaiting-acceptance` to
+    schema 4 in place when its fields map cleanly (keeping `DELIVERY-RUN.json.bak`, binding a
+    human-approved plan that passes the `approve` gate checks, and for `awaiting-acceptance`
+    binding the candidate and the latest passing stage results, with the union of detected
+    triggers, to the working tree, with the details in `migrated_from.notes`), and refuses any
+    other open package naming the field. The candidate fingerprint is computed after every
+    other write and verified. `--profile-floor`, `--epic-security-policy`, and
+    `--mandatory-stage` set the project policy of converted records; a stage they require that
+    the carried results do not show returns the package as `changes-requested`. A
+    `ceiling_exception` text is preserved in the notes, collapsed to one line.
+  - `sdp-migrate apply --decide <id>=accepted|rejected --by <human> [--feedback <text>]` closes
+    an open schema 3 `awaiting-acceptance` package whose candidate was already committed, with an
+    explicit human decision recorded in a terminal schema 4 record whose evidence is marked
+    unverifiable.
+  - `sdp-migrate restore` treats the journal as untrusted: it refuses paths under `.git/`,
+    absolute or escaping paths, and any file the migration does not write, before changing
+    anything. `--status-map` is refused for an accepted or rejected schema 3 record.
+
+  ### Changed (delivery engine)
+
+  - **Breaking for migration: accepted and rejected schema 3 records are no longer rewritten.**
+    `sdp-migrate` previously converted them to schema 4; it now leaves them byte for byte
+    unchanged as history. Open packages in `delivering`, `blocked`, or `changes-requested` are no
+    longer restarted silently; they are refused unless a human maps them with
+    `--status-map <id>=planned` (the restart still voids the plan approval). A nested package
+    with a `PLAN.md` and no run record is left untouched instead of having its approval voided.
+  - Bare `/deliver` approves the plan the human reviewed, recorded against that exact plan
+    fingerprint; the coordinator may now write the package `HISTORY.md`.
 
 ## [0.6.0] - 2026-11-10
 

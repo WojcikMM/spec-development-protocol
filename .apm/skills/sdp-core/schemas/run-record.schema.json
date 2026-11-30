@@ -12,6 +12,7 @@
   ],
   "$defs": {
     "fingerprint": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "policy_identity": {"type": "string", "pattern": "^policy:[A-Za-z0-9][A-Za-z0-9._-]{2,63}$"},
     "profile": {"enum": ["Lean", "Balanced", "Compliance"]},
     "stage": {"enum": ["developer", "reviewer", "security", "qa"]},
     "trigger": {"type": "string", "pattern": "^(security|qa):[A-Za-z0-9._-]+$"},
@@ -48,10 +49,15 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["approved_by", "approved_at"],
+          "dependentRequired": {"granted_by": ["policy_fingerprint", "approved_by"], "policy_fingerprint": ["granted_by"]},
           "properties": {
             "approved_by": {"type": "string", "minLength": 1},
-            "approved_at": {"type": "string", "minLength": 1}
-          }
+            "approved_at": {"type": "string", "minLength": 1},
+            "granted_by": {"type": "string", "minLength": 1},
+            "policy_fingerprint": {"$ref": "#/$defs/fingerprint"}
+          },
+          "if": {"required": ["policy_fingerprint"]},
+          "then": {"properties": {"approved_by": {"$ref": "#/$defs/policy_identity"}}}
         }
       }
     },
@@ -106,11 +112,39 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["decision", "decided_by", "decided_at", "feedback"],
+      "dependentRequired": {"granted_by": ["policy_fingerprint"], "policy_fingerprint": ["granted_by"]},
       "properties": {
         "decision": {"enum": ["pending", "accepted", "rejected"]},
         "decided_by": {"type": ["string", "null"]},
         "decided_at": {"type": ["string", "null"]},
-        "feedback": {"type": ["string", "null"]}
+        "feedback": {"type": ["string", "null"]},
+        "granted_by": {"type": "string", "minLength": 1},
+        "policy_fingerprint": {"$ref": "#/$defs/fingerprint"}
+      },
+      "if": {"required": ["policy_fingerprint"]},
+      "then": {"properties": {"decision": {"const": "accepted"}, "decided_by": {"$ref": "#/$defs/policy_identity"}}}
+    },
+    "delegation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["commit", "reviews"],
+      "properties": {
+        "commit": {"type": ["string", "null"], "pattern": "^[0-9a-f]{40,64}$"},
+        "reviews": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "decision", "by", "at", "reason"],
+            "properties": {
+              "kind": {"enum": ["plan", "accept"]},
+              "decision": {"enum": ["acknowledged", "rejected"]},
+              "by": {"type": "string", "minLength": 1},
+              "at": {"type": "string", "minLength": 1},
+              "reason": {"type": ["string", "null"]}
+            }
+          }
+        }
       }
     },
     "blocked_reason": {"type": ["string", "null"]},

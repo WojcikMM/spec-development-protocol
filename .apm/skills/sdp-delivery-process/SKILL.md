@@ -31,10 +31,12 @@ section for what you are doing:
 
 ## Which workflow this describes
 
-This is the stable process that the `/deliver` orchestrator follows and that writes schema 3
-run records. The preview schema 4 path (`sdp-core`, `sdp-workflows`, `/run-workflow`) enforces
-the same gates and human decisions through the validator; its contract is in `docs/PROTOCOL.md`
-of the source repository. Do not mix the two on one package.
+This is the delivery process that `/deliver` follows. The `sdp.coordinator` agent runs it
+through the `sdp-workflows` skill and the `sdp-core` validator, which write schema 4 run
+records and enforce the same gates and human decisions; the record contract is in
+`docs/PROTOCOL.md` of the source repository. Schema 3 records from earlier releases are
+read-only history: accepted and rejected ones are never rewritten, and an open one is
+converted with `sdp-migrate`.
 
 ## Rules that stay in force regardless
 

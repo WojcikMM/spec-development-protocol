@@ -9,6 +9,10 @@ shape to report to the user, with `stage` set to `developer` by convention. They
 are not recorded with `sdp.py result`, which records implementation and assurance
 results for a candidate; keep their output in the plan or the package history.
 
+When `next` returns `run-stages` (several stages dispatched concurrently), record each
+result with `sdp.py result ... --parallel` so a failure does not return the package for
+repair until every dispatched stage has reported.
+
 ## Result
 
 | Field | Meaning |

@@ -49,8 +49,12 @@ Extends schema 3. Fields:
 - `rejected_candidates`: integer (replaces `autonomous_rejection_count`).
 - `pending_audit[]`, `acceptance`, optional `compliance`.
 
-A reader supports schema 4 and refuses an unknown newer schema. Schema 3 records
-are migrated by the Step 09 tooling, never silently reinterpreted.
+A reader supports schema 4 and refuses an unknown newer schema. Schema 3 records are
+read-only history: `inspect` and `validate` read them (`legacy: true`, with a conversion hint
+when open), every command that writes refuses one with `legacy_record`, and the validator
+never rewrites one. Accepted and rejected schema 3 records stay as they are; an open one is
+converted by `sdp-migrate` (see Legacy Migration Range). Schema 3 is never silently
+reinterpreted as schema 4.
 
 ## Transitions
 
@@ -97,7 +101,9 @@ are invisible to Git and therefore outside the candidate; this is a documented
 limit.
 
 The whole `spec/<slug>/deliveries/<id>/` folder is excluded, including its
-additions, changes, and deletions. Outside it, deleted files record a deletion
+additions, changes, and deletions. The `.sdp-backup/` folder that `sdp-migrate` writes is
+part of the candidate (unless Git ignores it), so a forged backup or journal is visible to
+assurance. Outside the package folder, deleted files record a deletion
 marker. The fingerprint is the SHA-256 of the sorted list of `path` and
 file-content digest pairs.
 
@@ -229,18 +235,50 @@ everything if anything fails. Rules:
 - Nested packages are identified by their folder name; a feature-level (0.5.3) package
   moves to `spec/<slug>/deliveries/<id>/` with the record's `delivery_id` when it is a
   safe token, otherwise `<slug>-DP-1`.
-- `accepted` and `rejected` packages keep their recorded decision only when it names a
-  human; otherwise the migration stops for a human decision. Every open status restarts as
-  `planned` with `plan: null`; an approved plan's approval is voided in `PLAN.md` (body
-  untouched) and recorded in `HISTORY.md`.
-- The original record is preserved as `DELIVERY-RUN.legacy.json` and its hash recorded in
-  `migrated_from`. Pending audit obligations are preserved; notes and audits in the old
-  `ACTIVE.md` that no migrated package can hold stop the migration.
+- `accepted` and `rejected` schema 3 packages are history: they keep their recorded decision
+  only when it names a human (otherwise the migration stops for a human decision), and their
+  files are never rewritten. A nested package with a `PLAN.md` and no run record is left as it
+  is.
+- An open schema 3 package in `planned` or `awaiting-acceptance` is converted in place when
+  its fields map cleanly; any other open status, or a field that does not map (an unknown
+  field, a stage result that is not `pass` or `not_applicable`, a `Compliance` profile, an
+  unapproved plan, a plan that fails the `approve` gate checks, `changed_paths` with no
+  uncommitted change in the working tree, or changed paths beyond `changed_paths` outside the
+  package folder and `spec/`), is refused naming the field. The conversion keeps the original
+  as `DELIVERY-RUN.json.bak`, binds a human-approved `PLAN.md`, and for `awaiting-acceptance`
+  binds the candidate and the latest passing result of each stage (carrying the union of every
+  result's `detected_triggers`) to the working tree at conversion, recording that in
+  `migrated_from.notes` (the applied policy, the paths beyond `changed_paths`, a
+  `ceiling_exception` text). The candidate fingerprint is computed last, after the backup,
+  journal, and every other write, and verified before `apply` returns; only one
+  `awaiting-acceptance` package converts per run. Converted records take the project policy
+  from `--profile-floor`, `--epic-security-policy`, and `--mandatory-stage` (defaults: Lean,
+  risk-based, none); a stage the policy or a trigger requires that the carried results do not
+  show returns the package as `changes-requested`. The stage evidence is not re-verified, and
+  the human still decides.
+- Human decision for a committed candidate: `apply --decide <id>=accepted|rejected --by <human>
+  [--feedback <text>]`, valid only for an open schema 3 `awaiting-acceptance` package, writes a
+  terminal schema 4 record with `decided_by`, `decided_at`, and the feedback, keeps
+  `DELIVERY-RUN.json.bak`, adds a `HISTORY.md` entry, and records in `migrated_from.notes` that
+  the evidence is unverifiable (no stage result is carried over). The decision is never
+  inferred and an agent identity is refused; a `Compliance` package can only be rejected this
+  way.
+- A human may restart any other open schema 3 package, and any 0.5.3 (schema 2) package, with
+  `--status-map <id>=planned`: it becomes `planned` with `plan: null`, an approved plan's
+  approval is voided in `PLAN.md` (body untouched) and recorded in `HISTORY.md`, and the
+  original record is preserved as `DELIVERY-RUN.legacy.json`. A status map is refused for a
+  record that is already `accepted` or `rejected`.
+- The record's hash is recorded in `migrated_from`. Pending audit obligations are preserved;
+  notes and audits in the old `ACTIVE.md` that no converted package can hold stop the
+  migration. Free text taken from an old record is collapsed to one line in `HISTORY.md`.
 - Copied legacy files are removed only with `--remove-legacy-files
   --confirm-replacement-installed`, only when the old installer marker exists, the file is
   not APM-managed, and its content matches a released file; they move into the backup.
 - An interrupted migration is detected by `status`; `apply` refuses until `restore` runs.
-  `restore` never overwrites a file edited after the migration; it reports it instead.
+  `restore` never overwrites a file edited after the migration; it reports it instead. The
+  journal is untrusted data: `restore` refuses, before writing anything, any journal path
+  under `.git/`, absolute, escaping, or outside the files the migration writes (`spec/` files,
+  the legacy manifest files, and the installer marker).
 - Exit codes: 0 success, 1 blocked or ambiguous (nothing changed), 2 usage, 3 conflict
   or restored failure.
 
@@ -288,12 +326,55 @@ action, record the result through the validator, run `next` again. Because the
 action is derived from stored facts, an interrupted run resumes by running `next`.
 Actions: `approve-plan`, `await-plan-approval`, `start-delivery`, `run-stage`
 (with stage, skill, isolation, and the exact `result` command; `repair` when an
-unchanged candidate failed), `resume-delivery`, `resolve-block`, `escalate-to-human`,
+unchanged candidate failed), `run-stages` (parallel hosts only, see below),
+`resume-delivery`, `resolve-block`, `escalate-to-human`,
 `blocked-capability`, `replan`, `request-acceptance`, `await-human-decision`, and
 `done`. If the host lacks a capability the next stage needs, the action is
 `blocked-capability`; self-review is never offered as a substitute.
 
+### Parallel assurance
+
+When the capabilities passed to `next` include `parallel-workers` and the developer has
+passed for the current candidate, `next` returns `run-stages` instead of `run-stage`. It
+lists (`stages`, with one `workers` entry each, same fields as `run-stage`) every required
+independent stage that has no result yet or whose latest result is `blocked`. The
+coordinator dispatches them concurrently, records each result with `result ... --parallel`,
+and calls `next` again. Without `parallel-workers` the sequential `run-stage` order is
+unchanged.
+
+`--parallel` defers the return to repair: a `fail` is recorded and counted, but the
+package stays `delivering` until every required stage has a result for the candidate.
+`next` keeps returning `run-stages` for the stages still outstanding (with
+`findings_so_far`), so an interrupted run resumes with the same pending set. When the
+last stage reports, a recorded failure moves the package to `changes-requested`; the
+`resume-delivery` action then carries the findings of every failing stage, and the repair
+action after it merges them. A new required stage raised by a trigger joins the pending
+set. A `blocked` result is not deferred: the package goes to `blocked` at once
+(`resolve-block`), results from stages still running are refused and those stages rerun
+after the block clears, and the repair stays withheld. The rejected-candidate ceiling counts
+one rejection per candidate, however many stages fail on it. A result recorded without
+`--parallel` returns the package to repair immediately, as before.
+
 Only the `bug` and `feature` workflows exist.
+
+### Entry command and advanced actions
+
+`/deliver` is the one entry point: it routes to the `sdp.coordinator` agent, which runs the
+`sdp-workflows` loop above for the resolved package (an explicit ID, the `sdp/<id>` branch,
+`spec/ACTIVE.md`, or the only open package). Bare `/deliver` follows `next`; a plan that is
+not yet approved is approved by the human's own `/deliver`, recorded as `approve --by
+<name> --expect-plan-fingerprint <fingerprint from next>` so the approval binds to the plan
+they reviewed. `/run-workflow` is an alias. The advanced actions are validator commands:
+
+| Action | Validator command |
+| --- | --- |
+| `--profile compliance` | `approve --profile Compliance` at first approval; `raise-profile --to Compliance` afterwards (never lowers a profile; refused in `awaiting-acceptance` and after a decision) |
+| `resume [id]` | `next`, then the returned action (`start-delivery` and `resume-delivery` are `transition --to delivering`) |
+| `inspect` | `inspect` and `next`, both read-only |
+| `reject` | `transition --to rejected --decided-by <human> --reason <why>` |
+| a correction | `transition --to changes-requested --decided-by <human> --reason <text>`; a changed contract continues with `transition --to planned` |
+
+`raise-profile` changes only `profile`; the added stages appear in the next `next` result.
 
 ### Feature gates
 
@@ -311,15 +392,41 @@ awaiting acceptance, or in changes-requested, because shared specs are read-only
 during delivery.
 
 Plan approval for a feature package is refused while a gate is open, unless the plan
-declares `gates: lightweight` with a non-empty `basis`. A lightweight plan skips only
-the upstream documents: it still needs this plan and its boundary, executable
-verification, independent review, and human acceptance.
+declares `gates: lightweight` or `lane: fast`, either with a `basis` that is not a
+placeholder: at least 10 characters after invisible format characters are removed, and at
+least two distinct alphanumeric words that are not placeholder words. A lightweight or fast-lane plan skips only the
+upstream documents: it still needs this plan and its boundary, executable verification,
+independent review, and human acceptance. A full plan may instead declare
+`design: not-required` with a `design_reason` (same rules as `basis`); approval then does
+not wait for the DESIGN gate, while the PRD, BACKLOG, and EPIC gates still apply.
+`feature-next` still reports DESIGN as open until it is approved. An unknown `lane` or
+`design` value is refused.
+
+### Fast lane
+
+`lane: fast` marks a plan written from `PLAN-LITE.md`: outcome, non-goals, acceptance
+criteria, `basis:`, allowed paths, a verification table, and autonomy. It has no Work or
+Delivery Shape section; `size`, `risk`, and `uncertainty` are frontmatter fields (a
+Delivery Shape table is also read). `check-plan` accepts the lite sections but rejects
+the plan with High findings unless it is size S, risk Low, and uncertainty Resolved, and
+unless it carries a real `basis`. A security-trigger path in the boundary is High unless
+risk is Moderate or higher, which in turn makes the plan ineligible. Eligibility is
+enforced twice: `check-plan` reports it, and `approve` (the feature workflow) refuses a
+`lane: fast` plan with `fast_lane_ineligible`, naming each failed rule, when
+`check-plan` finds `fast_lane_shape` (including a conflicting Delivery Shape table),
+`fast_lane_basis`, `size_xl`, `uncertainty_open`, `security_risk`, `protected_path`,
+`path_escape`, or `path_unparsed`. A fast plan that lists `stories` is also checked against `BACKLOG.md`
+(`unknown_story`) when the backlog has story rows. Independent review,
+the security stage when triggered, and human acceptance are unchanged. The path rules
+come from `.github/TECH.md`; when that file is absent, approval applies no path policy
+and its result carries a `notes` entry saying so (a fast plan is then limited only by the
+shape, basis, and `path_escape`/`path_unparsed` rules).
 
 ### What the plan approval covers
 
 The plan fingerprint covers the body and every frontmatter field other than
 `status`, `approved_by`, and `approved_at` (for example `stories`, `sequenced_after`,
-`gates`, `basis`), so none of them can change after approval without voiding it.
+`gates`, `basis`, `lane`, `design`), so none of them can change after approval without voiding it.
 Upstream gate artifacts are not hashed into the plan: editing an approved PRD or
 design later does not void an approved plan, which is why shared specs are frozen
 during delivery. Gate authoring stays with the existing gate agents for now.
@@ -341,13 +448,51 @@ otherwise. It exits 4 when any finding is Critical or High, and 0 otherwise.
 | `ac_unverified`: an acceptance criterion has no verification row (rows naming `AC<n>` are matched by number; otherwise rows are counted) | High |
 | `verification_evidence`: a row's Evidence/check cell is empty or a placeholder | High |
 | `protected_path`: an allowed path matches a `TECH.md` `Protected paths:` glob | High |
-| `security_risk`: Risk is Low while an allowed path matches a `Security trigger paths:` glob | High |
+| `path_escape`: an allowed path is absolute or leaves the repository root (it also counts as overlapping every protected and security path) | High |
+| `path_unparsed`: a fast-lane Allowed Paths entry is not one path or glob per item (prose, spaces in a path, several paths without a separator, or a parenthetical holding a path); the check fails closed | High |
+| `security_risk`: Risk is below Moderate while an allowed path matches a `Security trigger paths:` glob | High |
 | `doc_sync`: an allowed path matches a `Doc sync:` source glob and the required path is not allowed | Medium |
+| `fast_lane_shape`: `lane: fast` without size S, risk Low, and uncertainty Resolved declared | High |
+| `fast_lane_basis`: `lane: fast` without a real `basis` | High |
+| `lane_invalid`, `design_invalid`: an unknown `lane` or `design` value | High |
+| `design_reason`: `design: not-required` without a real `design_reason` | High |
+| `design_contradiction`: `design: not-required` while an allowed path names a contract, schema, migration, OpenAPI, or `.proto`/`.sql` file (test directories are ignored) | Medium |
+
+For `lane: fast`, `section_missing` requires only Outcome and Demonstration, Allowed Paths
+(or Change Boundary), Verification, and Autonomy and Escalation.
 
 The three policy bullets are optional in `TECH.md` section 5 (`--tech <path>`
 overrides the default `.github/TECH.md`); a rule whose bullet is absent or still a
 placeholder is skipped. Globs are matched as strings and never resolved against the
-filesystem. Plans in an older layout produce findings, not errors.
+filesystem. Paths are normalized first: backslashes become `/`, `.`, `..` and `//`
+segments collapse, and case is ignored, so `src/../src/Auth/x.py` matches `src/auth/**`;
+an empty or `.` allowed path covers the whole repository. Two paths overlap when some path
+matches both, decided segment by segment after `{a,b}` expansion: `**` spans zero or more
+segments on either side, other segments match with `fnmatch`, and an entry that can name a
+directory (a trailing `/`, or a last segment without an extension) also covers everything
+beneath it. A glob without a `/` (`*.sql`, `*.env`) matches at any depth, as in gitignore, on
+either side, so `db/x.sql` overlaps `*.sql`. A slash-less policy pattern matches at any depth
+whether it is a glob or a literal name (`.env`, `Dockerfile`, a bare directory such as `auth`,
+which also covers everything beneath it), so `config/.env` overlaps `.env` and `src/auth/x.py`
+overlaps `auth`; a slash-less literal allowed path and any path with a `/` stay anchored. So
+`README.md` does not overlap `**/auth/**`, `src/auth/x.py` does, `src/au*`
+and `src/{auth,x}/x.py` overlap `src/auth/**`, and `src/authors` does not.
+Allowed paths and policy globs are read one entry per bullet, table cell, or
+comma/semicolon item (lists are split outside braces, so `src/{auth,crypto}/**` stays one
+glob); `**`, `*`, and `.` are real whole-repository paths, never placeholders. Nothing is
+discarded silently: backticked spans, the plain text around them, and path-like words in
+parentheticals are all scanned; only a bare code-fence line is skipped (text after a fence
+marker is an entry), and a bullet that is only a parenthetical such as `(none)` is ignored
+when real paths are listed. For `lane: fast` the check is strict: each Allowed Paths entry (the
+first cell of a table row) must be exactly one path or glob per comma/semicolon item, bare or in
+backticks, and nothing else: free text after a path (a parenthetical such as `(new file)`, or a
+note after ` - `, `--`, or an em dash) is refused because it could hide an extensionless policy
+name such as `Dockerfile` or `Makefile`, so put commentary outside the Allowed Paths section.
+Prose, spaces inside a path, several paths without a separator, text after a code-fence marker,
+or any note after a path is a High `path_unparsed` finding naming the entry. The
+test-directory exemption of
+`design_contradiction` applies only to a leading `test`, `tests`, or `__tests__` segment.
+Plans in an older layout produce findings, not errors.
 
 ## Host Capabilities
 
@@ -361,7 +506,10 @@ evidence, `false`, or `"unverified"`; the validator refuses `true` without evide
 `next --host <name>` counts only verified capabilities, and an explicit
 `--capabilities` list overrides it only when a human supplies it. The result reports
 `capability_source` (`host:<name>`, `explicit`, or `unchecked`). A missing capability
-produces `blocked-capability`, never a self-review. See `docs/COMPATIBILITY.md` for
+produces `blocked-capability`, never a self-review. The optional `parallel-workers`
+capability (concurrent subagents on one candidate) is not required by any workflow; it
+only switches `next` to `run-stages` (see Parallel assurance above). See
+`docs/COMPATIBILITY.md` for
 what has actually been observed per host.
 
 `transition --to delivering` accepts the same `--host` or `--capabilities` and records
@@ -373,15 +521,21 @@ visible; stopping it needs host-level approval prompts or protected CI.
 
 ### Command mapping
 
-Existing commands keep working; the legacy installers are retired (see
-[Installation](INSTALLATION.md)). The schema 4 path maps to them as follows:
+Existing commands keep working, and `/deliver` runs the schema 4 engine; the legacy
+installers are retired (see [Installation](INSTALLATION.md)). Each command maps to the
+schema 4 path as follows:
 
-| Existing command | Schema 4 equivalent |
+| Command | Schema 4 equivalent |
 | --- | --- |
 | `/discover-tech` | unchanged (gate authoring stays with agents) |
 | `/create-prd`, `/refine-backlog`, `/design-system` | unchanged entry points; approval moves to `approve-artifact` |
 | `/plan-task` | the `sdp-plan-delivery` skill, `check-plan`, then `approve --by <human>` |
-| `/deliver`, `/deliver inspect`, `/deliver resume`, `/deliver reject` | `/run-workflow` (preview): `next`, `inspect`, `transition --to rejected` |
+| `/deliver` | the coordinator and the `sdp-workflows` loop: `next`, then `approve`, `transition`, `result` as returned |
+| `/deliver --profile compliance` | `approve --profile Compliance` at first approval, `raise-profile --to Compliance` afterwards |
+| `/deliver resume` | `next` (resume is the loop itself) |
+| `/deliver inspect` | `inspect` and `next` (read-only) |
+| `/deliver reject` | `transition --to rejected --decided-by <human> --reason <why>` |
+| `/run-workflow` | an alias of `/deliver` |
 | `/implement` | the `sdp-implement` and `write-tests` skills |
 | `/run-review` | the `sdp-technical-review` skill |
 | `/audit-security` | the `sdp-security-review` skill |
@@ -390,11 +544,11 @@ Existing commands keep working; the legacy installers are retired (see
 ## Skill Coverage Map
 
 Stage expertise is extracted into skills; the worker agents (implement, review, security,
-QA) point at them as of 2026-11-06 and keep their file names, so no coverage is removed
-and no user-facing command changed. The handoff chains between the agents remain the
+QA) point at them as of 2026-11-06 and keep their file names, so no coverage is removed.
+The handoff chains between the agents remain the
 manual flow (see [Workflow](WORKFLOW.md#supervised-and-manual-delivery)); the schema 4
-workflow expresses the same stages by capability and runs them with
-`/run-workflow`.
+workflow expresses the same stages by capability and `/deliver` runs them. The one
+user-facing change is that `sdp.orchestrator` is retired in favor of `sdp.coordinator`.
 
 | Current agent responsibility | Skill | Notes |
 | --- | --- | --- |
@@ -405,7 +559,7 @@ workflow expresses the same stages by capability and runs them with
 | `sdp.qa` scenario derivation and execution | `sdp-acceptance-validation` | human acceptance stays separate |
 | bug diagnosis (new) | `sdp-investigate` | feeds the bug workflow |
 | `sdp.discover`, `sdp.prd`, `sdp.analyst`, `sdp.architect` | not extracted | gate authoring stays with agents for now |
-| `sdp.orchestrator` | not a skill | coordination uses `sdp-core` and, later, workflows |
+| `sdp.coordinator` (`/deliver`) | `sdp-workflows` | coordination follows the validator's `next`; `sdp.orchestrator` is retired |
 
 Each extracted skill carries `sdp.skill.json` and `evals/cases.json`. Evaluation
 cases are deterministic graders for a result a host produced; they do not run a

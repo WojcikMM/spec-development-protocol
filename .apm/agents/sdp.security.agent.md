@@ -45,4 +45,4 @@ project policy blocks them. Never edit product code.
 
 For aggregate epic audits, cover changes since the recorded epic baseline and
 return evidence for final acceptance. In supervised mode return results to the
-orchestrator; do not write shared state.
+coordinator; do not write shared state.

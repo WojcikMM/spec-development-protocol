@@ -16,8 +16,7 @@ repository and is checked against it by `tests/release/test_docs.py`.
 | `sdp.reviewer` | Review technical correctness and maintainability |
 | `sdp.security` | Audit security-sensitive changes |
 | `sdp.qa` | Validate independently observable acceptance |
-| `sdp.orchestrator` | Coordinate stable delivery and human acceptance |
-| `sdp.coordinator` | Preview: coordinate a schema 4 workflow by following the validator's next action |
+| `sdp.coordinator` | Deliver one package by following the validator's next action, dispatching the independent workers; the agent behind `/deliver` |
 
 ## Prompts
 
@@ -28,12 +27,12 @@ repository and is checked against it by `tests/release/test_docs.py`.
 | `/refine-backlog` | Draft stories and acceptance criteria |
 | `/design-system` | Draft technical design |
 | `/plan-task` | Plan the active delivery |
-| `/deliver` | Approve and deliver the active plan (stable) |
+| `/deliver` | Deliver the active plan: approval, implementation, assurance, acceptance brief |
 | `/implement` | Manual implementation |
 | `/run-review` | Manual review |
 | `/audit-security` | Manual security audit |
 | `/qa-validate` | Manual acceptance validation |
-| `/run-workflow` | Preview: run the schema 4 bug workflow for the active package |
+| `/run-workflow` | Alias of `/deliver` |
 
 ## Skills
 
@@ -45,9 +44,9 @@ repository and is checked against it by `tests/release/test_docs.py`.
 | `error-handling` | Consistent observable failure handling |
 | `write-tests` | Meaningful behavior-focused tests |
 | `sdp-core` | The validator for delivery run records, schemas, and the stage-result grader |
-| `sdp-workflows` | The `bug` and `feature` workflow definitions, host profiles, and the coordinator procedure |
+| `sdp-workflows` | The `bug` and `feature` workflow definitions, host profiles, and the `/deliver` procedure |
 | `sdp-init` | Create the project's `TECH.md` and `spec/` without overwriting anything |
-| `sdp-migrate` | Move an SDP 0.5.3 or 0.5.4 project to the schema 4 layout, with backup and restore |
+| `sdp-migrate` | Move an SDP 0.5.3 or 0.5.4 project to the schema 4 layout, convert an open schema 3 package, with backup and restore |
 | `sdp-investigate` | Diagnose a reported defect before a plan |
 | `sdp-plan-delivery` | Produce an implementation-grade plan |
 | `sdp-implement` | Implement inside an approved boundary |
@@ -55,7 +54,7 @@ repository and is checked against it by `tests/release/test_docs.py`.
 | `sdp-security-review` | Independent security review |
 | `sdp-acceptance-validation` | Independent acceptance validation |
 | `sdp-templates` | Generated copies of the templates (APM cannot package `.apm/templates/` directly) |
-| `sdp-delivery-process` | The full text of the stable delivery process (profiles, assurance triggers, state, parallel delivery, acceptance, feedback routing), loaded on demand instead of with every conversation |
+| `sdp-delivery-process` | The full text of the delivery process (profiles, assurance triggers, state, parallel delivery, acceptance, feedback routing), loaded on demand instead of with every conversation |
 
 ## Validator commands
 
@@ -68,8 +67,11 @@ command takes `--repo <path>` and `--json`; package commands also take
 | --- | --- |
 | `check-plan` | Read-only plan check before approval: findings `{rule, severity, message, location}`; exit 4 on any Critical or High finding. `--tech <path>` overrides `.github/TECH.md` for the optional protected, security-trigger, and doc-sync bullets |
 | `next`, `inspect`, `validate` | Read-only: the next required action, the record summary, the record check |
-| `approve`, `transition`, `result`, `disposition` | Record a plan approval, a status change, a stage verdict, or a trigger disposition |
+| `approve`, `transition`, `result`, `disposition`, `raise-profile` | Record a plan approval, a status change, a stage verdict, a trigger disposition, or a raised assurance profile |
 | `feature-next`, `approve-artifact` | Feature gates: the next feature-level action and a human's artifact approval |
+
+`inspect` and `validate` also read a schema 3 record as read-only history (`legacy: true`);
+every command that writes refuses one with `legacy_record`.
 
 Exit codes: 0 success, 1 invalid record, 2 usage or environment error, 3 stale writer or
 lock conflict, 4 `check-plan` found a Critical or High finding.
@@ -85,6 +87,7 @@ lock conflict, 4 `check-plan` found a Critical or High finding.
 | `BACKLOG.md`, `EPIC.md` | Stories, acceptance criteria, security policy |
 | `DESIGN.md` | Contracts, boundaries, decisions |
 | `PLAN.md` | Outcome, work, boundary, verification, autonomy |
+| `PLAN-LITE.md` | Fast-lane plan for size S, risk Low, uncertainty Resolved changes (`lane: fast`, `basis:`) |
 | `DELIVERY-RUN.json` | Compact resume state |
 | `HISTORY.md` | Final outcomes and unresolved blocks |
 | `template.agent.md`, `template.prompt.md`, `template.skill.md` | Starters for custom agents, prompts, and skills |

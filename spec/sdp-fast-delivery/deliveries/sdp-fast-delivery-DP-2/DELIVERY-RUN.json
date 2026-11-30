@@ -1,0 +1,57 @@
+{
+  "schema_version": 3,
+  "run_id": "sdp-fast-delivery-DP-2-run-1",
+  "delivery_id": "sdp-fast-delivery-DP-2",
+  "delivery_status": "awaiting-acceptance",
+  "branch": null,
+  "profile": "Balanced",
+  "current_stage": "acceptance",
+  "completed_stages": ["developer", "reviewer", "qa"],
+  "changed_paths": [
+    ".apm/agents/sdp.coordinator.agent.md",
+    ".apm/skills/sdp-core/references/stage-result.md",
+    ".apm/skills/sdp-core/scripts/sdp.py",
+    ".apm/skills/sdp-workflows/SKILL.md",
+    ".apm/skills/sdp-workflows/hosts/claude-code.json",
+    ".apm/skills/sdp-workflows/hosts/copilot-cli.json",
+    "CHANGELOG.md",
+    "README.md",
+    "docs/COMPATIBILITY.md",
+    "docs/PROTOCOL.md",
+    "docs/WORKFLOW.md",
+    "tests/contracts/test_validator.py",
+    "tests/contracts/test_workflow.py"
+  ],
+  "stage_results": [
+    {
+      "stage": "developer",
+      "verdict": "pass",
+      "evidence": ["HISTORY.md"],
+      "findings": [],
+      "checks": ["run-suites contracts 196 / skills 43 / init 32 / migrate 46 / packaging 47 / release 114 green", "check-baseline, check-skills, sync-templates --check, git diff --check green"]
+    },
+    {
+      "stage": "reviewer",
+      "verdict": "pass",
+      "evidence": ["HISTORY.md"],
+      "findings": ["Medium (fixed): a blocked stage counted as reported, so block-then-fail ordering ended deferral early", "Medium (fixed): coordinator guidance for invalid_transition after a block", "Low (fixed): CHANGELOG note for custom host profiles; stage-result.md blank line", "Low (open): not_applicable stage later made required counts as reported"],
+      "checks": ["review passed with no Critical/High; bounded repair of the Mediums re-reviewed and passed"]
+    },
+    {
+      "stage": "security",
+      "verdict": "not_applicable",
+      "reason": "No security boundary changed: no approval, secret, or trust-boundary logic; the new capability is an unverified declaration and the state machine adds no input surface."
+    },
+    {
+      "stage": "qa",
+      "verdict": "pass",
+      "evidence": ["HISTORY.md"],
+      "findings": [],
+      "checks": ["real CLI scenarios in a temp repo: run-stages, deferred merged repair, blocked, resume, per-candidate ceiling, sequential output byte-identical, hosts unverified"]
+    }
+  ],
+  "autonomous_rejection_count": 0,
+  "pending_audit": [],
+  "acceptance": null,
+  "compliance": null
+}

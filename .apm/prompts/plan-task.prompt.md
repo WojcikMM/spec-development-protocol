@@ -1,6 +1,6 @@
 ---
 description: Create an implementation-grade plan for the active delivery package.
-argument-hint: "[optional story or coherent package selection]"
+argument-hint: "[--fast \"<change>\" | optional story or coherent package selection]"
 agent: sdp.planner
 ---
 
@@ -9,6 +9,12 @@ selection is ambiguous. It writes a concise
 `spec/<slug>/deliveries/<delivery-id>/PLAN.md` containing outcome,
 non-goals, decisions, change boundary, ordered work, verification, risk,
 assurance profile, and implementation autonomy.
+
+`--fast "<change>"` writes the plan from `PLAN-LITE.md` instead (about 15 lines,
+`lane: fast` and a real `basis:`), with no upstream artifacts. It is only for a
+size S, risk Low, uncertainty Resolved change; `check-plan` rejects anything
+else, and the planner then writes a full plan. Independent review and human
+acceptance still apply.
 
 When other packages are open, the plan also records whether this package is
 `independent`, `additive-overlap`, or `sequenced` relative to them, so packages

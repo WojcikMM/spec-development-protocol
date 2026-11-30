@@ -14,6 +14,7 @@ sdp = tv.sdp
 HUMAN = tv.HUMAN
 CAPS = tv.CAPS
 SLUG = "f"
+FAST = "lane: fast\nsize: S\nrisk: Low\nuncertainty: Resolved\n"
 
 BACKLOG_BODY = (
     "# Backlog: Greeting\n\n## Epics\n\n| ID | Title | Priority | Security Policy | Status |\n| --- | --- | --- | --- | --- |\n"
@@ -393,6 +394,166 @@ class PlanGateEnforcementTests(FeatureBase):
         package = self.repo.package("f-DP-2", "gates: none\n")
         code, payload = self.approve_feature(package)
         self.assertEqual("gates_invalid", payload["error"])
+
+    def test_fast_lane_plan_with_a_basis_may_skip_open_gates(self):
+        package = self.repo.package("f-DP-2", FAST + "basis: existing-greeting-contract\n")
+        code, payload = self.approve_feature(package)
+        self.assertEqual(0, code, payload)
+        self.assertEqual("feature", self.repo.record(package)["workflow"])
+
+    def test_fast_lane_approval_is_refused_when_the_plan_is_not_eligible(self):
+        cases = {
+            "size XL": ("lane: fast\nsize: XL\nrisk: Low\nuncertainty: Resolved\n", "size_xl"),
+            "risk High": ("lane: fast\nsize: S\nrisk: High\nuncertainty: Resolved\n", "fast_lane_shape"),
+            "uncertainty Open": ("lane: fast\nsize: S\nrisk: Low\nuncertainty: Open\n", "uncertainty_open"),
+            "undeclared shape": ("lane: fast\n", "fast_lane_shape"),
+        }
+        for index, (label, (front, rule)) in enumerate(cases.items()):
+            with self.subTest(label):
+                package = self.repo.package(f"f-DP-{30 + index}", front + "basis: existing-greeting-contract\n")
+                code, payload = self.approve_feature(package)
+                self.assertEqual("fast_lane_ineligible", payload["error"])
+                self.assertIn(rule, payload["message"])
+                self.assertFalse((self.repo.root / package / "DELIVERY-RUN.json").exists())
+                self.assertIn("approved_by: pending", (self.repo.root / package / "PLAN.md").read_text())
+
+    def test_fast_lane_approval_is_refused_for_a_conflicting_shape_table(self):
+        body = tv.PLAN + "\n## Delivery Shape\n\n| Field | Value |\n| --- | --- |\n| Size | XL |\n| Risk | Low |\n| Uncertainty | Resolved |\n"
+        package = self.repo.package("f-DP-40", FAST + "basis: existing-greeting-contract\n", body)
+        payload = self.approve_feature(package)[1]
+        self.assertEqual("fast_lane_ineligible", payload["error"])
+        self.assertIn("size_xl", payload["message"])
+
+    def test_fast_lane_approval_is_refused_for_security_and_protected_paths(self):
+        tech = "- Protected paths: `migrations/**`\n- Security trigger paths: `src/auth/**`\n"
+        (self.repo.root / ".github").mkdir(exist_ok=True)
+        tv.write_lf(self.repo.root / ".github/TECH.md", tech)
+        cases = {
+            "security": ("src/auth/login.py", "security_risk"),
+            "traversal": ("src/../src/auth/login.py", "security_risk"),
+            "protected": ("db/../migrations/1.sql", "protected_path"),
+            "escape": ("../outside/x.py", "path_escape"),
+        }
+        for index, (label, (path, rule)) in enumerate(cases.items()):
+            with self.subTest(label):
+                body = tv.PLAN + f"\n## Allowed Paths\n\n- `{path}`\n"
+                package = self.repo.package(f"f-DP-{50 + index}", FAST + "basis: existing-greeting-contract\n", body)
+                payload = self.approve_feature(package)[1]
+                self.assertEqual("fast_lane_ineligible", payload["error"])
+                self.assertIn(rule, payload["message"])
+
+    def test_fast_lane_approval_is_refused_for_path_spellings_that_hide_a_security_path(self):
+        (self.repo.root / ".github").mkdir(exist_ok=True)
+        tv.write_lf(self.repo.root / ".github/TECH.md", "- Protected paths: `migrations/**`\n- Security trigger paths: `src/auth/**`\n")
+        cases = {
+            "plain bullet": ("- src/auth/login.py\n", "security_risk"),
+            "two plain bullets": ("- src/app.txt\n- src/auth/login.py\n", "security_risk"),
+            "backtick annotated": ("- `src/auth/login.py (handler only)`\n", "security_risk"),
+            "backtick with a space": ("- `src/auth/my file.py`\n", "security_risk"),
+            "plain annotated": ("- src/auth/login.py (handler only)\n", "security_risk"),
+            "protected plain": ("- migrations/001.sql\n", "protected_path"),
+            "mid-segment wildcard": ("- `src/au*`\n", "security_risk"),
+            "unreadable entry": ("- (handler only)\n", "path_unparsed"),
+        }
+        for index, (label, (bullets, rule)) in enumerate(cases.items()):
+            with self.subTest(label):
+                body = tv.PLAN + f"\n## Allowed Paths\n\n{bullets}"
+                package = self.repo.package(f"f-DP-{80 + index}", FAST + "basis: existing-greeting-contract\n", body)
+                payload = self.approve_feature(package)[1]
+                self.assertEqual("fast_lane_ineligible", payload["error"])
+                self.assertIn(rule, payload["message"])
+                self.assertFalse((self.repo.root / package / "DELIVERY-RUN.json").exists())
+
+    def test_fast_lane_approval_without_tech_md_says_no_path_policy_was_applied(self):
+        package = self.repo.package("f-DP-95", FAST + "basis: existing-greeting-contract\n")
+        code, payload = self.approve_feature(package)
+        self.assertEqual(0, code, payload)
+        self.assertIn(".github/TECH.md is absent", payload["notes"][0])
+        (self.repo.root / ".github").mkdir(exist_ok=True)
+        tv.write_lf(self.repo.root / ".github/TECH.md", "- Protected paths: `migrations/**`\n")
+        with_tech = self.repo.package("f-DP-96", FAST + "basis: existing-greeting-contract\n")
+        self.assertNotIn("notes", self.approve_feature(with_tech)[1])
+
+    def test_fast_lane_plan_with_an_eligible_path_is_approved(self):
+        (self.repo.root / ".github").mkdir(exist_ok=True)
+        tv.write_lf(self.repo.root / ".github/TECH.md", "- Security trigger paths: `src/auth/**`\n")
+        body = tv.PLAN + "\n## Allowed Paths\n\n- `src/app.txt`\n"
+        package = self.repo.package("f-DP-60", FAST + "basis: existing-greeting-contract\n", body)
+        code, payload = self.approve_feature(package)
+        self.assertEqual(0, code, payload)
+
+    def test_fast_lane_plan_still_checks_stories_against_the_backlog(self):
+        self.write("BACKLOG.md", "approved", BACKLOG_BODY)
+        package = self.repo.package("f-DP-61", FAST + "basis: existing-greeting-contract\nstories: [STORY-1, STORY-77]\n")
+        self.assertEqual("unknown_story", self.approve_feature(package)[1]["error"])
+        known = self.repo.package("f-DP-62", FAST + "basis: existing-greeting-contract\nstories: [STORY-1]\n")
+        self.assertEqual(0, self.approve_feature(known)[0])
+
+    def test_weak_bases_are_refused_for_both_lightweight_and_fast_plans(self):
+        junk = ("x", "TBD TBD TBD", "pending...", "n/a n/a n/a", "tbd none", "\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b\u200b",
+                "existing\u200b\u200b\u200bcontract", "..........", "--------------", "oneword-")
+        for index, basis in enumerate(junk):
+            for kind, front in (("lightweight", "gates: lightweight\n"), ("fast", FAST)):
+                with self.subTest(basis=basis, kind=kind):
+                    package = self.repo.package(f"f-DP-{70 + index}{kind[0]}", front + f'basis: "{basis}"\n')
+                    self.assertEqual("lightweight_basis", self.approve_feature(package)[1]["error"])
+
+    def test_fast_lane_plan_needs_a_real_basis(self):
+        for index, basis in enumerate(("x", "TBD", "n/a", "short", "   ", "<existing contract and design>")):
+            package = self.repo.package(f"f-DP-{10 + index}", f'lane: fast\nbasis: "{basis}"\n')
+            code, payload = self.approve_feature(package)
+            self.assertEqual("lightweight_basis", payload["error"], basis)
+            self.assertFalse((self.repo.root / package / "DELIVERY-RUN.json").exists(), basis)
+        package = self.repo.package("f-DP-20", "lane: fast\n")
+        self.assertEqual("lightweight_basis", self.approve_feature(package)[1]["error"])
+
+    def test_unknown_lane_value_is_refused(self):
+        package = self.repo.package("f-DP-2", "lane: turbo\nbasis: existing-greeting-contract\n")
+        self.assertEqual("lane_invalid", self.approve_feature(package)[1]["error"])
+
+    def test_lane_is_part_of_the_approval(self):
+        self.all_gates_approved()
+        self.assertEqual(0, self.approve_feature()[0])
+        plan = self.repo.root / self.pkg / "PLAN.md"
+        tv.write_lf(plan, plan.read_text().replace("approved_at:", "lane: fast\nbasis: existing-contract\napproved_at:", 1))
+        code, payload = self.move("delivering", caps=CAPS)
+        self.assertEqual("plan_stale", payload["error"])
+
+    def test_fast_lane_still_requires_independent_review(self):
+        package = self.repo.package("f-DP-2", FAST + "basis: existing-contract\n")
+        self.assertEqual(0, self.approve_feature(package)[0])
+        self.assertEqual(0, self.move("delivering", package, caps=CAPS)[0])
+        self.repo.edit("changed\n")
+        self.assertEqual(0, self.result("developer", package=package)[0])
+        code, payload = self.move("awaiting-acceptance", package)
+        self.assertEqual("assurance_incomplete", payload["error"])
+
+    def test_design_not_required_skips_only_the_design_gate(self):
+        self.write("PRD.md", "approved")
+        self.write("BACKLOG.md", "approved", BACKLOG_BODY)
+        self.write("EPIC-1.md", "approved")
+        reason = "design_reason: no contract boundary or data model changes\n"
+        refused = self.repo.package("f-DP-2", "design: not-required\n")
+        self.assertEqual("design_reason", self.approve_feature(refused)[1]["error"])
+        for junk in ("x", "TBD", "<why no design is needed>"):
+            package = self.repo.package("f-DP-3", f'design: not-required\ndesign_reason: "{junk}"\n')
+            self.assertEqual("design_reason", self.approve_feature(package)[1]["error"], junk)
+        required = self.repo.package("f-DP-4", "stories: [STORY-1]\n")
+        self.assertEqual("gate_open", self.approve_feature(required)[1]["error"])
+        waived = self.repo.package("f-DP-5", "design: not-required\n" + reason)
+        code, payload = self.approve_feature(waived)
+        self.assertEqual(0, code, payload)
+
+    def test_design_not_required_does_not_skip_other_gates(self):
+        self.write("PRD.md", "approved")
+        package = self.repo.package("f-DP-2", "design: not-required\ndesign_reason: no contract boundary or data model changes\n")
+        code, payload = self.approve_feature(package)
+        self.assertEqual("gate_open", payload["error"])
+        self.assertIn("BACKLOG", payload["message"])
+
+    def test_unknown_design_value_is_refused(self):
+        package = self.repo.package("f-DP-2", "design: maybe\n")
+        self.assertEqual("design_invalid", self.approve_feature(package)[1]["error"])
 
     def test_gates_and_basis_are_part_of_the_approval(self):
         package = self.repo.package("f-DP-2", "gates: lightweight\nbasis: existing-contract\n")

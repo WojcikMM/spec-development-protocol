@@ -32,10 +32,14 @@ Run the script from the installed skill folder, never from a checkout:
 | `transition --to <status> --expected-revision <n>` | Move status when the rules allow |
 | `result --stage <stage> --verdict <verdict> --expected-revision <n>` | Record a stage result for the current candidate |
 | `disposition --trigger <t> --disposition <d> --by <who> --expected-revision <n>` | Record a trigger disposition |
+| `raise-profile --to <profile> --expected-revision <n>` | Raise the assurance profile of an open package; never lowers it |
 
 Pass the `state_revision` you last read. Exit codes: 0 success, 1 invalid
 records or refused transition, 2 usage or environment error, 3 stale writer or
 lock held. Add `--json` for machine-readable output.
+
+A schema 3 record (`legacy: true` in `inspect`) is read-only history: `validate` and
+`inspect` read it, and every command that writes refuses it with `legacy_record`.
 
 ## Rules the validator enforces
 

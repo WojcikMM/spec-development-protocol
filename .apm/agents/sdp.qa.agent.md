@@ -41,5 +41,5 @@ do not pass and do not count as a rejected candidate. Never edit product code
 or tests.
 
 A QA pass is not human acceptance. In supervised mode return the result to the
-orchestrator. In manual mode set the package to `awaiting-acceptance` only after
+coordinator. In manual mode set the package to `awaiting-acceptance` only after
 all required assurance passes, then produce the same concise acceptance brief.

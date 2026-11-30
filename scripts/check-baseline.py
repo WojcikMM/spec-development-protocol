@@ -48,7 +48,7 @@ def snapshot(root):
             path: json.loads(read_text(root / path)) for path in MANIFEST_PATHS
         },
         "template": frontmatter(template)[0],
-        "orchestrator": read_text(root / ".apm/agents/sdp.orchestrator.agent.md"),
+        "process": read_text(root / ".apm/instructions/sdlc-process.instructions.md"),
         "generated": read_text(root / "AGENTS.md"),
         "instructions": instructions,
     }
@@ -63,18 +63,17 @@ def validate(data):
                 errors.append(f"{path}: {field} differs from apm.yml")
     if data["template"].get("name") != "<skill-name>":
         errors.append("Skill starter must declare name: <skill-name>")
-    normalized = " ".join(data["orchestrator"].split())
+    normalized = " ".join(data["process"].split())
     required = (
         "Developer validation and independent technical review are mandatory in every profile",
-        "neither stage may return `not_applicable`",
-        "only optional security or QA stages may return `not_applicable`",
+        "Only optional security or QA stages may be `not_applicable`",
         "does not override mandatory project controls",
     )
     for statement in required:
         if statement not in normalized:
-            errors.append(f"Orchestrator missing mandatory-stage contract: {statement}")
+            errors.append(f"Process instructions missing mandatory-stage contract: {statement}")
     if "Lean/Balanced stages may return `not_applicable`" in normalized:
-        errors.append("Orchestrator still permits generic stage skipping")
+        errors.append("Process instructions still permit generic stage skipping")
     generated = data["generated"]
     for body in data["instructions"]:
         if body not in generated:
@@ -118,11 +117,11 @@ class RegressionTests(unittest.TestCase):
         self.assertTrue(any("Skill starter" in error for error in validate(self.data)))
 
     def test_generic_review_skip_permission(self):
-        self.data["orchestrator"] = "Lean/Balanced stages may return `not_applicable` with a policy reason."
+        self.data["process"] = "Lean/Balanced stages may return `not_applicable` with a policy reason."
         self.assertTrue(any("generic stage skipping" in error for error in validate(self.data)))
 
     def test_missing_mandatory_review_contract(self):
-        self.data["orchestrator"] = "Dispatch developer and reviewer when applicable."
+        self.data["process"] = "Dispatch developer and reviewer when applicable."
         self.assertTrue(any("mandatory-stage contract" in error for error in validate(self.data)))
 
     def test_legacy_shared_state(self):

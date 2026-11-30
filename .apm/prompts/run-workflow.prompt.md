@@ -1,16 +1,10 @@
 ---
-description: Preview. Run the bug workflow for the active package by following the validator's next action.
+description: Alias of /deliver, kept for the preview name. Runs the same coordinator and workflow loop.
 argument-hint: "[delivery-id | inspect | resume]"
 agent: sdp.coordinator
 ---
 
-Preview of the schema 4 workflow. For normal delivery keep using `/deliver`.
-
-1. Resolve the package folder under `spec/<slug>/deliveries/<id>/`: an explicit ID,
-   the `sdp/<id>` branch, `spec/ACTIVE.md`, or the only open package.
-2. Follow the `sdp-workflows` skill: run `next`, do exactly that action, record the
-   result, and run `next` again.
-3. Stop for human decisions and report any capability block. Never approve a plan or
-   accept a delivery yourself.
-
-`inspect` reports status without changing anything. `resume` continues from `next`.
+`/run-workflow` is an alias of `/deliver`. Run exactly what `/deliver` describes: follow the
+`sdp-workflows` skill for the resolved package (`next`, do that action, record the result,
+`next` again), stop for human decisions, and never approve a plan you were not given or
+accept a delivery yourself. `inspect` and `resume` mean the same as in `/deliver`.

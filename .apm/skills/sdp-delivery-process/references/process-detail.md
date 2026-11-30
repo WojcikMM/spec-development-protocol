@@ -1,6 +1,6 @@
 # Delivery Process Detail
 
-Full text of the stable (schema 3) delivery process: right-sizing, approvals, sizing, profiles,
+Full text of the delivery process: right-sizing, approvals, sizing, profiles,
 assurance triggers, the plan contract, autonomy, supervised delivery, candidate identity, state,
 parallel delivery, run state, worker verdicts, acceptance, traceability, and feedback routing.
 It was moved here from the always-loaded instructions; nothing was removed.
@@ -12,6 +12,16 @@ behavior changes. For a small fix with an already clear product contract and an
 established design, the user may explicitly approve a lightweight path that
 references existing requirements and design instead of creating redundant
 documents.
+
+The fast lane formalizes this for small changes. A plan written from `PLAN-LITE.md`
+(`lane: fast`, size S, risk Low, uncertainty Resolved, a stated `basis:` naming the
+existing contract and design, and no security-trigger path without Moderate or higher
+risk) needs no upstream artifacts. `check-plan` reports High for any plan that is not
+eligible. Independent review, the security stage when triggered, and human acceptance
+still apply. Likewise `DESIGN.md` is required only when a package introduces or changes
+a public contract, boundary, or data model; otherwise a full plan records
+`design: not-required` with a `design_reason`, and `check-plan` reports Medium when the
+boundary names contract, schema, or migration paths.
 
 A lightweight path never removes:
 
@@ -149,12 +159,15 @@ operation, or acceptance criterion requires replanning or explicit approval.
 2. The user reviews `PLAN.md`.
 3. Bare `/deliver` resolves the active package and its plan, records
    approval, selects the required profile, and runs implementation plus
-   assurance.
-4. The orchestrator presents one concise acceptance brief.
+   assurance. The `sdp.coordinator` agent drives it by following the validator's
+   `next` action (`sdp-workflows` skill).
+4. The coordinator presents one concise acceptance brief.
 5. The user replies with acceptance, rejection, or a natural-language
    correction.
 
 ### Advanced actions
+
+Each maps to a validator command; the table is in the `sdp-workflows` skill.
 
 - `/deliver --profile compliance` raises assurance for the active plan.
 - `/deliver resume [delivery-id]` resumes an interrupted run. The ID is needed
@@ -317,7 +330,7 @@ or merge only on explicit user request.
 
 ### Merge readiness
 
-Before the acceptance brief, the orchestrator runs a read-only, best-effort
+Before the acceptance brief, the coordinator runs a read-only, best-effort
 check: intersect the candidate's changed paths with files changed on the
 integration branch since the merge base and with changed paths of other open
 packages in sibling worktrees. Report `clean` or the overlapping paths with a

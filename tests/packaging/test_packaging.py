@@ -9,6 +9,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess
@@ -96,6 +97,46 @@ def make_zip(path, root, mutate=None, version="1.2.3"):
             info.filename = name  # bypass the separator normalization of ZipInfo so hostile names survive
             archive.writestr(info, data)
     return path
+
+
+class AgentSetTests(unittest.TestCase):
+    """`sdp.orchestrator` is retired; every agent the package refers to must ship."""
+
+    RETIRED = ("sdp.orchestrator",)
+
+    def shipped_agents(self):
+        return {path.name[:-len(".agent.md")] for path in (ROOT / ".apm/agents").glob("*.agent.md")}
+
+    def test_retired_agents_are_gone(self):
+        for name in self.RETIRED:
+            with self.subTest(agent=name):
+                self.assertNotIn(name, self.shipped_agents())
+                self.assertFalse((ROOT / f".apm/agents/{name}.agent.md").exists())
+
+    def test_every_agent_that_a_prompt_or_agent_names_is_shipped(self):
+        shipped = self.shipped_agents()
+        for path in [*(ROOT / ".apm/prompts").glob("*.prompt.md"), *(ROOT / ".apm/agents").glob("*.agent.md")]:
+            text = path.read_text(encoding="utf-8")
+            named = set(re.findall(r"^\s*(?:-\s+)?agent:\s*(sdp\.[\w.-]+)\s*$", text, re.MULTILINE))
+            for line in re.findall(r"^agents:\s*\[(.*)\]\s*$", text, re.MULTILINE):
+                named |= {item.strip() for item in line.split(",") if item.strip()}
+            with self.subTest(file=path.name):
+                self.assertLessEqual(named, shipped)
+
+    def test_nothing_shipped_still_points_at_a_retired_agent(self):
+        sources = [*(ROOT / ".apm").rglob("*.md"), ROOT / "AGENTS.md"]
+        for path in sources:
+            text = path.read_text(encoding="utf-8")
+            for name in self.RETIRED:
+                with self.subTest(file=path.name, agent=name):
+                    self.assertNotIn(name, text)
+
+    def test_manifests_ship_the_agent_folder_rather_than_listing_agents(self):
+        for relative in ("plugin.json", ".github/plugin/plugin.json", ".claude-plugin/plugin.json"):
+            text = (ROOT / relative).read_text(encoding="utf-8")
+            for name in self.RETIRED:
+                with self.subTest(manifest=relative, agent=name):
+                    self.assertNotIn(name, text)
 
 
 class ConsistencyTests(unittest.TestCase):
@@ -414,6 +455,7 @@ class RealBundleTests(unittest.TestCase):
         self.assertFalse((project / ".github").exists(), "preview must not write")
         self.assertTrue((bundle / "skills/sdp-migrate/manifests/legacy-files.json").is_file())
         self.assertTrue((bundle / "skills/sdp-templates/assets/TECH.md").is_file())
+        self.assertTrue((bundle / "skills/sdp-templates/assets/PLAN-LITE.md").is_file())
 
     def test_source_artifacts_are_excluded_and_hidden_files_are_kept_in_a_scratch_copy(self):
         scratch = self.work / "scratch"
@@ -426,6 +468,15 @@ class RealBundleTests(unittest.TestCase):
             names = archive.namelist()
         self.assertFalse([n for n in names if "__pycache__" in n or n.endswith(".pyc")])
         self.assertIn(f"spec-development-protocol-{release.manifest_version(ROOT)}/skills/sdp-core/scripts/.probe", names)
+
+    def test_the_bundle_ships_the_coordinator_and_no_orchestrator(self):
+        prefix = f"spec-development-protocol-{release.manifest_version(ROOT)}/"
+        with zipfile.ZipFile(self.zip) as archive:
+            names = set(archive.namelist())
+            deliver = archive.read(prefix + "commands/deliver.md").decode("utf-8")
+        self.assertIn(prefix + "agents/sdp.coordinator.agent.md", names)
+        self.assertNotIn(prefix + "agents/sdp.orchestrator.agent.md", names)
+        self.assertIn("agent: sdp.coordinator", deliver)
 
     def test_apm_release_gates_agree_with_the_committed_marketplace_files(self):
         done = subprocess.run(["apm", "pack", "--check-versions", "--check-clean", "--dry-run"], cwd=str(ROOT),

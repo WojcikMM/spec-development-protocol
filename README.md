@@ -24,7 +24,7 @@ independent review proportional to risk, and ends every delivery with a human de
 - [Initialize a project](#initialize-a-project)
 - [Quick start](#quick-start)
 - [Scope, evidence, and acceptance](#scope-evidence-and-acceptance)
-- [The schema 4 preview](#the-schema-4-preview)
+- [The delivery engine](#the-delivery-engine)
 - [Requirements and limits](#requirements-and-limits)
 - [Documentation](#documentation)
 - [Contributing](#contributing)
@@ -33,9 +33,9 @@ independent review proportional to risk, and ends every delivery with a human de
 
 | You want to | Use | Notes |
 | --- | --- | --- |
-| Fix a reported defect | the `bug` workflow (preview) or `/plan-task` then `/deliver` | Diagnose first, then a small plan. |
+| Fix a reported defect | `/plan-task` then `/deliver` (the `bug` workflow) | Diagnose first, then a small plan. |
 | Build a capability or change behavior materially | the six gates: `/create-prd`, `/refine-backlog`, `/design-system`, `/plan-task`, `/deliver` | Each gate is a draft until a named human approves it. |
-| Make a small change with an existing contract and design | a lightweight plan (`/plan-task`, `/deliver`) | Still needs a plan, executable verification, independent review, and human acceptance. |
+| Make a small change with an existing contract and design | the fast lane (ask `/plan-task` for a fast-lane plan, then `/deliver`) or a lightweight plan | Size S, risk Low, uncertainty Resolved, with a stated `basis`. Still needs a plan, executable verification, independent review, and human acceptance. |
 | Adopt SDP in an existing codebase | `/discover-tech` first, then any of the above | Drafts `TECH.md` from repository evidence. |
 
 The process is the same six gates every time (discovery, refinement, architecture, planning,
@@ -94,8 +94,9 @@ Example: add user registration.
 | 5 | Read the plan and deliver it | `/deliver` | code, tests, proportional assurance |
 | 6 | Review the acceptance brief | plain language | accept, reject, or describe a correction |
 
-Bare `/deliver` resolves the active package, approves the plan you just read, implements it,
-runs the required assurance, and stops for your decision. A correction such as "the empty
+Bare `/deliver` resolves the active package, approves the plan you just read (recorded
+against that exact plan), implements it, runs the required assurance, and stops for your
+decision. A correction such as "the empty
 state is wrong: keep the action visible but disabled" is repaired and rechecked when it stays
 inside the approved outcome; a changed requirement returns to planning.
 
@@ -112,30 +113,38 @@ inside the approved outcome; a changed requirement returns to planning.
   verdict, findings of Medium or above, deviations, changed paths, and merge readiness, ending
   with `accept | reject | correct: <text>`. Acceptance never commits, merges, or deploys.
 
-## The schema 4 preview
+## The delivery engine
 
-A validator-backed path is being built alongside the stable commands. It stores each package
-as a schema 4 run record, derives the next action from files instead of conversation, enforces
-legal transitions, binds approval to the exact plan a human saw, and refuses to substitute
-self-review when a host cannot run an independent reviewer. Entry points are the
-`sdp.coordinator` agent and `/run-workflow`; the `bug` and `feature` workflows exist.
+`/deliver` runs one validator-backed engine. It stores each package as a schema 4 run record,
+derives the next action from files instead of conversation, enforces legal transitions, binds
+approval to the exact plan a human saw, and refuses to substitute self-review when a host
+cannot run an independent reviewer. The entry point is the `sdp.coordinator` agent
+(`/deliver`, with `/run-workflow` as an alias); the `bug` and `feature` workflows exist. On a
+host that verifies the optional `parallel-workers` capability, the reviewer and any
+triggered security and QA stages run concurrently on one candidate and a failure produces a
+single merged repair; no shipped host profile verifies it yet.
+
+**Breaking change:** the `sdp.orchestrator` agent and its schema 3 run records are retired.
+Accepted and rejected schema 3 records stay as readable history and are never rewritten; an
+open schema 3 package is converted with `sdp-migrate` or refused with the field named
+([docs/UPGRADING.md](docs/UPGRADING.md)).
 
 Status, stated plainly: the validator and its tests are in place, and GitHub Copilot CLI
 loaded the skills and followed two read-only steps in bounded trials. No host has executed a
 full delivery, so no host is qualified, and Claude Code is untested. See
 [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md). Projects on 0.5.3 or 0.5.4 move with
-`sdp-migrate` ([docs/UPGRADING.md](docs/UPGRADING.md)); keep using `/deliver` for real work
-until a host is qualified.
+`sdp-migrate` ([docs/UPGRADING.md](docs/UPGRADING.md)).
 
 ## Requirements and limits
 
 - Visual Studio Code with the GitHub Copilot extension and Agent Mode, and a Copilot
-  subscription, for the stable prompts. Note that no host observation covers a full delivery
-  on either path; the only host with any recorded observation is GitHub Copilot CLI (see
+  subscription, for the prompts. Note that no host observation covers a full delivery;
+  the only host with any recorded observation is GitHub Copilot CLI (see
   [docs/COMPATIBILITY.md](docs/COMPATIBILITY.md)), and VS Code is untested.
 - Python 3.9 or newer and Git for the shipped scripts, which use only the standard library.
-  Without Python the schema 4 workflow stops with an explicit message and the stable prompts
-  keep working. APM itself needs its own runtime (see [docs/INSTALLATION.md](docs/INSTALLATION.md)).
+  Without Python `/deliver` stops with an explicit message and the manual prompts
+  (`/implement`, `/run-review`, `/audit-security`, `/qa-validate`) keep working. APM itself
+  needs its own runtime (see [docs/INSTALLATION.md](docs/INSTALLATION.md)).
 - The validator checks records and enforces transitions. It is not a sandbox: approver names
   are asserted strings, and it cannot prove who reviewed what. Compliance profile adds
   retained evidence but is not a tamper-proof audit system.

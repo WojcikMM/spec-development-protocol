@@ -548,6 +548,25 @@ class ParallelAssuranceTests(Driver):
         self.assertEqual("changes-requested", self.status())
         self.assertEqual(1, self.repo.record(self.pkg)["rejected_candidates"])
 
+    def test_failure_recorded_after_another_stage_blocked_keeps_deferring(self):
+        self.start_with_security_required()
+        code, payload = self.result("security", "blocked", findings=["scanner unavailable"], parallel=True)
+        self.assertEqual(0, code, payload)
+        self.assertEqual("blocked", self.status())
+        self.assertEqual(0, self.move("delivering")[0])
+        self.assertEqual(["reviewer", "security"], self.parallel_next()["stages"])
+        code, payload = self.result("reviewer", "fail", findings=["High: wrong output"], parallel=True)
+        self.assertEqual(0, code, payload)
+        self.assertEqual("delivering", self.status())
+        waiting = self.parallel_next()
+        self.assertEqual("run-stages", waiting["action"])
+        self.assertEqual(["security"], waiting["stages"])
+        code, payload = self.result("security", "fail", findings=["High: injectable query"], parallel=True)
+        self.assertEqual(0, code, payload)
+        self.assertEqual("changes-requested", self.status())
+        self.assertEqual(1, self.repo.record(self.pkg)["rejected_candidates"])
+        self.assertEqual(["High: wrong output", "High: injectable query"], self.parallel_next()["findings"])
+
     def test_ceiling_counts_one_rejection_per_candidate(self):
         self.start_with_security_required()
         self.result("reviewer", "fail", findings=["High: a"], parallel=True)
@@ -597,5 +616,8 @@ class ParallelAssuranceTests(Driver):
     def test_profile_without_parallel_workers_is_invalid(self):
         entries = {name: {"provided": "unverified"} for name in sdp.CAPABILITY_NAMES if name != "parallel-workers"}
         document = {"schema_version": 1, "host": "x", "capabilities": entries}
-        self.assertTrue(any("exactly" in e for e in sdp.validate_host_profile(document))) == "__main__":
+        self.assertTrue(any("exactly" in e for e in sdp.validate_host_profile(document)))
+
+
+if __name__ == "__main__":
     unittest.main()

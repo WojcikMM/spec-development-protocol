@@ -1,6 +1,6 @@
 ---
 name: sdp-workflows
-description: Runs an SDP delivery workflow for one package by following the validator's next-action output. Use when coordinating a bug fix from approved plan through implementation, independent review, specialist stages, and human acceptance, including resuming an interrupted run, handling a failed review, or reporting status.
+description: Runs an SDP delivery workflow for one package by following the validator's next-action output; the engine behind /deliver. Use when coordinating a delivery from approved plan through implementation, independent review, specialist stages, and human acceptance, including resuming an interrupted run, inspecting or rejecting a package, raising the profile to Compliance, handling a failed review, or reporting status.
 ---
 
 # Run a Delivery Workflow
@@ -46,9 +46,36 @@ Set `F` to `python <sdp-core>/scripts/sdp.py --repo <repo> --json` (no `--packag
    - `blocked-stories`, `close-audits`: stop and report. `feature-complete`: report it.
 2. Shared specs cannot be approved or edited while a package is being delivered; finish
    or reject the package first.
-3. A plan may set `gates: lightweight` and `basis: <the existing contract and design it
-   relies on>` when the human has approved a lightweight path. It still needs this plan,
-   independent review, and human acceptance. Approve plans with `--workflow feature`.
+3. A plan may set `gates: lightweight` or `lane: fast`, with `basis: <the existing
+   contract and design it relies on>`, when the human has approved a lightweight path or
+   the change fits the fast lane (size S, risk Low, uncertainty Resolved). It still needs
+   this plan, independent review, and human acceptance. A full plan may set
+   `design: not-required` with a `design_reason` to skip only the DESIGN gate. Approve
+   plans with `--workflow feature`.
+
+## Entry command: `/deliver`
+
+`/deliver` runs this skill for one package; `/run-workflow` is an alias for it. Resolve
+the package in this order and stop at the first unambiguous match: an explicit delivery
+ID; the current branch `sdp/<delivery-id>`; `current_delivery` in `spec/ACTIVE.md`; the
+only open package under `spec/*/deliveries/`; otherwise ask once and record the choice in
+`spec/ACTIVE.md` (pointer fields only). A package is open unless `V inspect` reports
+`accepted` or `rejected`; a package with a `PLAN.md` and no run record is planned. Use the
+workflow named in the record; before a record exists use `feature` for a package of a
+feature slug and `bug` otherwise (`--workflow <name>` on `next` and `approve`).
+
+A record that `V inspect` reports with `legacy: true` is schema 3 history. The validator
+only reads it. Accepted and rejected ones stay as they are. An open one is converted with
+`sdp-migrate preview` and `apply`, never edited by hand or driven with the commands below.
+
+| `/deliver` | Validator commands |
+| --- | --- |
+| bare `/deliver` | `V next`, then the loop below. A plan that is not yet approved (`await-plan-approval`) is approved by the human's own `/deliver` on the plan they reviewed: state the plan title, size, risk, and the fingerprint, then run `V approve --by <their name> --expect-plan-fingerprint <plan_fingerprint>` (ask once for the name if it is unknown). An approved `PLAN.md` (`approve-plan`) is recorded with its own approver. |
+| `--profile compliance` | Before the first approval, add `--profile Compliance` to `V approve`. Afterwards run `V raise-profile --to Compliance --expected-revision <n>`; it refuses a lower profile and, in `awaiting-acceptance`, tells you to request changes first. Then `V next` dispatches the added stages. |
+| `resume [delivery-id]` | `V next` for the only interrupted package; ask for the ID only when several open packages are ambiguous. `start-delivery` and `resume-delivery` run `V transition --to delivering`; a `run-stages` action returns only the stages still outstanding. |
+| `inspect` | Read only: `V inspect` and `V next`. Without a resolvable package, run `V inspect` in each open package folder and list status, branch (`sdp/<id>`), and worktree from `git worktree list`. |
+| `reject` | `V transition --to rejected --decided-by <human> --reason <why> --expected-revision <n>` on the awaiting package. |
+| a correction after the brief | Bounded (inside the outcome and boundary): `V transition --to changes-requested --decided-by <human> --reason <text>`, then the loop repairs and reruns the invalidated stages; use `--human-guided` on the next `--to delivering` after the autonomous ceiling. A changed contract, scope, or risk: `V transition --to changes-requested ...` then `V transition --to planned --reason <why>`, and replan. A rejection: the `reject` row. |
 
 ## Package loop (both workflows)
 
@@ -68,7 +95,7 @@ yourself.
 2. Act on the result:
    - `await-plan-approval` or `await-human-decision`: stop and ask the human. Name
      the options. Never decide for them. For plan approval, show the human the exact
-     plan; when they approve, run `V approve --by <their name>
+     plan (a human's own bare `/deliver` on a reviewed plan counts, see above); when they approve, run `V approve --by <their name>
      --expect-plan-fingerprint <plan_fingerprint from next>` so the approval binds to
      what they saw. If it reports `plan_changed`, show the new plan and ask again.
    - `approve-plan`: PLAN.md is already marked approved by a human but no run record
@@ -83,6 +110,16 @@ yourself.
      isolation, give it only the plan outcome, criteria, boundary, changed paths,
      prior findings, and checks, then record its verdict with the `record_with`
      command. A developer repair must change the candidate first.
+   - `run-stages` (only when the host profile verifies `parallel-workers`): dispatch every
+     stage in `workers` at the same time, each in its own worker context with the stated
+     isolation and the same candidate, then record each verdict with that worker's
+     `record_with` command (it ends in `--parallel`; re-read the revision after each
+     record). Do not start the repair yourself: a failing stage keeps the package
+     `delivering` until every listed stage has reported, then `next` moves on. If the
+     run is interrupted, `next` returns the stages still outstanding. If recording a
+     verdict is refused with `invalid_transition` because another stage blocked the
+     package, do not retry it: resolve the block, then `next` re-dispatches the stages
+     that must rerun.
    - `request-acceptance`: run `V transition --to awaiting-acceptance` and present
      one acceptance brief of about 20 lines or fewer, built only from recorded
      results, in this fixed shape:
@@ -119,15 +156,16 @@ yourself.
 
 ## Rules
 
-- Dispatch one worker at a time. You never edit product code or tests.
+- Dispatch one worker at a time, except for the stages a `run-stages` action lists,
+  which run concurrently. You never edit product code or tests.
 - Record only what workers returned. Never invent a verdict, evidence, or a check.
 - Use the revision you last read. On exit code 3, re-read with `V inspect` and retry
   once; do not force.
 - Interrupted or resumed runs start from `V next`, which reads the stored record and
   the working tree; resuming never approves a changed plan.
 - Acceptance needs a named human and never commits, merges, deploys, or picks the
-  next package. Human corrections go through `transition --to changes-requested`
-  with a reason, then `--human-guided` for the repair.
+  next package. Human corrections go through `transition --to changes-requested
+  --decided-by <human>` with a reason, then `--human-guided` for the repair.
 - Human feedback that changes scope, contract, or risk is a replan, not a repair.
 
 ## Status

@@ -53,6 +53,9 @@ change, how it is verified, and what requires coming back for approval.
    only). Keep `status`, `approved_by`, and `approved_at` as they are.
    For a human-approved lightweight path add `gates: lightweight` and `basis:
    <existing contract and design it relies on>`; otherwise leave `gates` out (full).
+   For the fast lane (see below) set `lane: fast`. Set `design: not-required` and a
+   `design_reason:` only when the package changes no public contract, boundary, or
+   data model; then no `DESIGN.md` is needed for approval.
    Every frontmatter field except the approval fields is covered by the approval, so
    changing any of them afterwards voids it.
 10. **State autonomy:** the implementer owns local naming, idiom, and adjacent tests;
@@ -65,6 +68,18 @@ change, how it is verified, and what requires coming back for approval.
    Fix every Critical or High finding (exit code 4) and check again; an XL size or
    Open uncertainty means splitting or more design, not editing the table. Report
    any remaining Medium or Low finding with the plan.
+
+## Fast lane
+
+Use it only when the change is size S, risk Low, uncertainty Resolved, touches no
+security-trigger path, and an existing contract and design already cover it (invoked as
+`/plan-task --fast "<change>"`). Write the plan from the `PLAN-LITE.md` template (about
+15 lines) with `lane: fast`, the `size`, `risk`, and `uncertainty` frontmatter, and a
+real `basis:` naming the contract and design it relies on. It replaces the upstream
+artifacts only: the plan still needs outcome, non-goals, acceptance criteria, allowed
+paths, executable verification, independent review, and human acceptance. If
+`check-plan` reports the plan ineligible, write a full plan instead; never edit the
+size, risk, or uncertainty to fit.
 
 ## Output
 

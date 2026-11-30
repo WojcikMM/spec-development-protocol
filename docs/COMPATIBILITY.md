@@ -35,9 +35,12 @@ APM can generate files for them.
 
 Each host has a profile in `.apm/skills/sdp-workflows/hosts/<host>.json`. A capability
 (`implement`, `technical-review`, `security-review`, `acceptance-validation`,
-`independent-context`) is `true` only when the profile cites evidence, otherwise
+`independent-context`, `parallel-workers`) is `true` only when the profile cites evidence, otherwise
 `"unverified"` or `false`. The validator refuses a verified capability without
-evidence. `sdp.py next --host <name>` counts only verified capabilities.
+evidence. `sdp.py next --host <name>` counts only verified capabilities. Both shipped
+profiles list `parallel-workers` as `unverified`: no host has been observed running
+concurrent workers on one candidate, so parallel assurance stays off until a profile
+verifies it.
 
 ## What was observed on Copilot CLI 1.0.85
 
@@ -56,6 +59,16 @@ These show that the skills load and can be followed under tool restrictions. The
 show that a coordinator can dispatch an isolated reviewer inside one delivery, so
 `independent-context` remains unverified. The delivery history has the details:
 `spec/sdp-2-hosts/deliveries/sdp-2-hosts-DP-1/HISTORY.md`.
+
+## What remains for a qualified host
+
+`/deliver` now runs the schema 4 engine, so the evidence that moves a host to Delivery
+executed is a real bare `/deliver` of a size S package on that host: approval, the
+developer, an independent reviewer in a separate context, and an acceptance brief, with the
+outcome recorded in the package `HISTORY.md`. That delivery has not been run, and no host
+profile has `delivery_executed: true`. Until it is, both profiles keep their capabilities
+`unverified`, `next --host <name>` reports `blocked-capability`, and a human must supply
+`--capabilities` (recorded as `capability_source: explicit`) for a delivery to start.
 
 ## Reproducing a check
 

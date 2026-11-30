@@ -19,7 +19,7 @@ or replace the plan.
 
 ## Entry Conditions
 
-Require an approved `PLAN.md`. Under supervised delivery, the orchestrator may
+Require an approved `PLAN.md`. Under supervised delivery, the coordinator may
 have recorded approval from the user's `/deliver` command. In manual mode,
 approval metadata must already exist.
 
@@ -37,7 +37,7 @@ approval metadata must already exist.
 
 - Manual: update the package run record, append a final implementation result
   when the manual flow requires it, and hand off once to reviewer.
-- Supervised: return the result to the orchestrator; do not write shared state
+- Supervised: return the result to the coordinator; do not write shared state
   or dispatch another worker.
 
 Never call yourself again or regenerate `PLAN.md`.

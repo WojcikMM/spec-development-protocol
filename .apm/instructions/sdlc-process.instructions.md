@@ -42,7 +42,7 @@ Traceability supports delivery; it must not become the delivery.
 | Manual code review | `sdp.reviewer` | `/run-review` |
 | Manual security audit | `sdp.security` | `/audit-security` |
 | Manual acceptance validation | `sdp.qa` | `/qa-validate` |
-| Supervised implementation and assurance | `sdp.orchestrator` | `/deliver` |
+| Supervised implementation and assurance | `sdp.coordinator` | `/deliver` |
 
 ## The Six Gates
 
@@ -60,7 +60,7 @@ Traceability supports delivery; it must not become the delivery.
 
 Do not write product code before a delivery plan is approved. A user who has
 reviewed the active plan and invokes bare `/deliver` explicitly approves that
-exact current plan; the orchestrator records `status`, approver, and time before
+exact current plan; the coordinator records `status`, approver, and time before
 implementation. Manual `/implement` still requires approval metadata to be
 present.
 
@@ -73,7 +73,9 @@ human approves. A downstream manual gate requires approved metadata.
 For a small fix with an established product contract and design, the user may
 explicitly approve a lightweight path that references existing artifacts. It never
 removes a clear outcome and non-goals, a plan and change boundary, executable
-verification, independent review appropriate to risk, or human acceptance.
+verification, independent review appropriate to risk, or human acceptance. A plan for a
+size S, risk Low, uncertainty Resolved change may use the fast lane (`PLAN-LITE.md`,
+`lane: fast`, a stated `basis:`); it skips no stage.
 
 ## Assurance
 

@@ -1,8 +1,8 @@
 # Workflow Guide
 
-How an SDP delivery runs, what each gate produces, and who decides what. This guide
-describes the stable `/deliver` workflow. The schema 4 preview (`/run-workflow`) keeps the
-same gates and human decisions; its contract is in [PROTOCOL.md](PROTOCOL.md).
+How an SDP delivery runs, what each gate produces, and who decides what. `/deliver` runs
+the schema 4 validator-driven workflow: the `sdp.coordinator` agent follows the validator's
+next action. Its contract is in [PROTOCOL.md](PROTOCOL.md).
 
 ## The six gates
 
@@ -24,8 +24,8 @@ approved_at: pending | <ISO timestamp>
 ```
 
 Manual downstream gates require approval metadata. Bare `/deliver` is the convenience action
-that records approval of the current plan before execution. Approval always names a human;
-an agent never approves its own work.
+that records approval of the current plan, bound to its fingerprint, before execution.
+Approval always names a human; an agent never approves its own work.
 
 ### Right-sized earlier gates
 
@@ -35,6 +35,24 @@ that references existing artifacts.
 
 The lightweight path still requires a clear outcome and non-goals, a plan and change
 boundary, executable verification, proportionate independent review, and human acceptance.
+
+### Fast lane and design on demand
+
+A change that is size S, risk Low, and uncertainty Resolved can use the fast lane: ask
+`/plan-task` for a fast-lane plan and the planner writes a
+`PLAN-LITE.md`-shaped plan (about 15 lines) with
+`lane: fast` and a `basis:` naming the existing contract and design it relies on. No
+upstream artifact is required. `check-plan` reports High for anything larger, for a
+security-trigger path in the boundary without Moderate or higher risk, and for a missing
+or placeholder basis. Approval enforces the same eligibility: `approve` refuses a
+`lane: fast` plan that `check-plan` would reject on shape, basis, security-trigger or
+protected paths. Independent review, the triggered security stage, and human
+acceptance still apply, and the fast lane skips no stage.
+
+`DESIGN.md` is needed only when a package introduces or changes a public contract,
+boundary, or data model. Otherwise a full plan may set `design: not-required` with a
+`design_reason`; `check-plan` reports Medium when its boundary names contract, schema, or
+migration paths.
 
 ### Capability sizing
 
@@ -98,17 +116,30 @@ Supervised:
 /deliver reject
 ```
 
-IDs are requested only when several active or resumable runs are ambiguous. The orchestrator
-dispatches one worker at a time and never writes product code. One autonomous repair is
+IDs are requested only when several active or resumable runs are ambiguous. The coordinator
+dispatches the independent workers and never writes product code. One autonomous repair is
 allowed after the first rejected candidate; a second autonomous rejection escalates. A
 human-guided correction does not consume that ceiling merely because feedback was given.
+
+Each action is a validator command (the table is in the `sdp-workflows` skill, and the
+mapping is in [PROTOCOL.md](PROTOCOL.md#command-mapping)): bare `/deliver` follows `next`
+and approves the exact plan you reviewed; `--profile compliance` is `approve --profile` before
+approval and `raise-profile` afterwards; `resume` continues from `next`; `inspect` is read
+only; `reject` is `transition --to rejected` by a named human.
 
 Manual: `/implement`, `/run-review`, `/audit-security`, `/qa-validate`. Manual mode suits
 expert control, troubleshooting, or runtimes without specialist dispatch.
 
-The schema 4 preview expresses the same stages by capability instead of fixed agent
-names and runs them with `/run-workflow`; the mapping from each command above to its
-schema 4 equivalent is in [PROTOCOL.md](PROTOCOL.md#command-mapping).
+The stages are expressed by capability instead of fixed agent names; `/run-workflow` is an
+alias of `/deliver`. On a host that verifies the `parallel-workers` capability, the
+coordinator runs the reviewer and any triggered security and QA stages concurrently on the
+same candidate; a failure produces one repair carrying every finding. Otherwise it
+dispatches one worker at a time.
+
+The previous `sdp.orchestrator` agent and its schema 3 run records are retired. Schema 3
+records from earlier releases stay readable history (`sdp.py inspect` reads them) and are
+never rewritten when accepted or rejected; an open schema 3 package is converted with
+`sdp-migrate` (see [UPGRADING.md](UPGRADING.md)).
 
 Both modes stop at an acceptance brief. Acceptance never commits, merges, deploys, or selects
 the next package.

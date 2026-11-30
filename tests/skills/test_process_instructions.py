@@ -75,8 +75,7 @@ class AlwaysOnSizeTests(unittest.TestCase):
             self.assertIn(f"**{gate}**", text)
         for agent in (ROOT / ".apm" / "agents").glob("sdp.*.agent.md"):
             name = agent.name[:-len(".agent.md")]
-            if name != "sdp.coordinator":
-                self.assertIn(f"`{name}`", text, name)
+            self.assertIn(f"`{name}`", text, name)
 
 
 class ReferenceTests(unittest.TestCase):
@@ -103,7 +102,7 @@ class ReferenceTests(unittest.TestCase):
             self.assertIn(heading, headings(DETAIL))
 
     def test_the_agents_that_need_the_detail_are_told_where_it_is(self):
-        for name in ("sdp.orchestrator", "sdp.planner"):
+        for name in ("sdp.coordinator", "sdp.planner"):
             text = (ROOT / ".apm" / "agents" / f"{name}.agent.md").read_text(encoding="utf-8")
             self.assertIn("sdp-delivery-process", text, name)
 
