@@ -98,7 +98,9 @@ Bare `/deliver` resolves the active package, approves the plan you just read (re
 against that exact plan), implements it, runs the required assurance, and stops for your
 decision. A correction such as "the empty
 state is wrong: keep the action visible but disabled" is repaired and rechecked when it stays
-inside the approved outcome; a changed requirement returns to planning.
+inside the approved outcome; a changed requirement returns to planning. The
+`/create-prd` and `/refine-backlog` prompts ask at most 5 targeted questions, one at
+a time, each with a recommended default, and record the answers in the artifact.
 
 ## Scope, evidence, and acceptance
 
@@ -123,6 +125,16 @@ cannot run an independent reviewer. The entry point is the `sdp.coordinator` age
 host that verifies the optional `parallel-workers` capability, the reviewer and any
 triggered security and QA stages run concurrently on one candidate and a failure produces a
 single merged repair; no shipped host profile verifies it yet.
+
+For several packages at once, the engine also supports plan sets and queues: a named human
+approves several plans in one decision (`approve --set`), approves several gate artifacts in
+one decision (`approve-artifact --bundle PRD,BACKLOG,EPIC-*`), and walks packages as a
+queue (`next --queue`) that stops only where a human is needed, reporting an unreadable
+plan or run record as `inspect` instead of crashing the walk; packages awaiting
+acceptance are reported through one consolidated brief (`acceptance-brief --queue`), and
+every accept or reject decision is still recorded per package. `stats` is a read-only
+summary of run records (human stops, plan-to-acceptance time, repair and acceptance
+rates, findings by stage). See [docs/WORKFLOW.md](docs/WORKFLOW.md).
 
 **Breaking change:** the `sdp.orchestrator` agent and its schema 3 run records are retired.
 Accepted and rejected schema 3 records stay as readable history and are never rewritten; an

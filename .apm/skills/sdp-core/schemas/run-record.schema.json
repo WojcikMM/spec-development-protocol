@@ -28,6 +28,7 @@
     "delivery_status": {
       "enum": ["planned", "delivering", "blocked", "awaiting-acceptance", "changes-requested", "accepted", "rejected"]
     },
+    "set_id": {"type": "string", "minLength": 1},
     "state_revision": {"type": "integer", "minimum": 0},
     "policy": {
       "type": "object",

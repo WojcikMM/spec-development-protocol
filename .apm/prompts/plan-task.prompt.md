@@ -18,7 +18,9 @@ acceptance still apply.
 
 When other packages are open, the plan also records whether this package is
 `independent`, `additive-overlap`, or `sequenced` relative to them, so packages
-can be delivered in parallel git worktrees and merged cleanly.
+can be delivered in parallel git worktrees and merged cleanly. A human can
+approve several already-written plans in one decision (`approve --set`) and
+deliver them as a queue that stops only where a human is needed.
 
 XL scope or Open uncertainty returns to refinement/design.
 

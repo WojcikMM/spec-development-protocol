@@ -1,9 +1,13 @@
 # History: <delivery-id> - <Package Title>
 
 Stored in `spec/<slug>/deliveries/<delivery-id>/`. Keep one concise entry per
-delivery outcome. Add separate entries only for an
-unresolved block or escalation. Detailed command output stays in existing
-test/CI logs and is referenced rather than copied here.
+delivery outcome: a delivery entry is at most about 15 lines long. Keep each
+`Checks` item a short command or identifier of at most about 160 characters.
+Add separate entries only for an unresolved block or escalation. Detailed
+command output stays in existing test/CI logs and is referenced here rather
+than copied. `sdp.py validate` and `inspect` warn, without blocking, when an
+entry or a checks item is longer; the Compliance profile keeps full evidence
+and is exempt.
 
 ## Delivery Entry
 

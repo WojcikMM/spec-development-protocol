@@ -10,6 +10,50 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
+- Bounded clarification for PRD and backlog authoring. `/create-prd` and
+  `/refine-backlog` ask at most 5 questions, one at a time, each multiple choice or
+  short answer with a recommended default, ranked by impact times uncertainty over a
+  coverage taxonomy; each answer is written into the artifact before the next question,
+  and a skip is recorded as increased rework risk.
+
+- Non-blocking brevity warnings in `sdp.py validate` and `inspect`: a `warnings` entry
+  names a `HISTORY.md` delivery entry longer than about 15 lines or a stage-result
+  `checks` item longer than about 160 characters. Warnings never change `valid` or the
+  exit code; the Compliance profile is exempt.
+
+- `sdp.py stats`: read-only delivery statistics over `spec/` (or `--packages
+  <p1>,<p2>,...`), per package and in aggregate: human stops, plan-to-acceptance time,
+  repair rate, auto-accept rate, post-hoc rejection rate, and findings by stage. Schema
+  3 and schema 4 records are both covered, and a metric is `null` when the records
+  cannot supply it.
+
+- Plan sets, queued delivery, and bundle approval. `sdp.py approve --set
+  <p1>,<p2>,... --by <human>` approves several already-written plans in one human
+  decision, each with its own plan fingerprint and run record, and an optional
+  `--set-id <name>` stored on each record. Every plan is checked before anything is
+  written: a plan missing `PLAN.md`, failing a gate, or failing `check-plan` with a
+  Critical or High finding refuses the whole set (`set_refused`) and names each failing
+  plan, so a set approval never partially succeeds; editing one plan afterwards voids
+  only that plan.
+
+- `sdp.py next --queue <p1>,<p2>,...`: read-only walk over several packages in the
+  given order, respecting `sequenced_after` (`await-prerequisite` while a prerequisite
+  is not accepted). It stops at the first human-owned action and names the package;
+  packages that are `awaiting-acceptance` are collected and reported through
+  `consolidate-acceptance` instead of stopping the walk.
+
+- `sdp.py acceptance-brief --queue <p1>,<p2>,...`: read-only consolidated brief listing
+  every queued package that is `awaiting-acceptance` with its outcome, stage verdicts,
+  findings, changed paths, and capability source, plus the per-package transition
+  commands; decisions stay per package.
+
+- `sdp.py approve-artifact --bundle PRD,BACKLOG,EPIC-* --slug <slug> --by <human>`:
+  approves several gate artifacts in one human decision, each bound to its own
+  fingerprint (`--expect-fingerprint <f1>,<f2>,...` from `feature-next`, one per
+  expanded artifact). A placeholder or empty artifact, a changed artifact, a missing
+  file, or an active open package refuses the whole bundle (`bundle_refused`) and names
+  the artifact, so a bundle approval never partially succeeds.
+
 - Parallel assurance for schema 4 deliveries. On a host whose capabilities include the
   new `parallel-workers` capability, `sdp.py next` returns a `run-stages` action listing
   every required independent stage still pending, and `sdp.py result --parallel` defers

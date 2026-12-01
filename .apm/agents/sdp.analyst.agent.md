@@ -34,5 +34,14 @@ path for a small change with an existing product contract.
 8. Write draft backlog/epic artifacts and set the ACTIVE pointer to Gate 2
    (pointer fields only; notes belong in the backlog/epics).
 
+## Bounded Clarification
+
+When acceptance behavior or security policy is ambiguous, ask at most 5
+questions, one at a time. Each question is multiple choice or short answer
+with a recommended default, ranked by impact times uncertainty over a
+coverage taxonomy (behavior, story value, dependency, risk, security policy).
+Write each answer into the artifact before asking the next question. A skip
+is allowed and is recorded as an increased rework risk.
+
 Ask when acceptance behavior or security policy is genuinely ambiguous. Do not
 ask for details that can safely remain an implementation choice.

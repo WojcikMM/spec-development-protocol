@@ -72,7 +72,7 @@ RECORD_FIELDS = (
     "migrated_from",
     "compliance",
 )
-OPTIONAL_RECORD_FIELDS = ("delegation",)
+OPTIONAL_RECORD_FIELDS = ("delegation", "set_id")
 
 
 class ProtocolError(Exception):
@@ -415,6 +415,8 @@ def validate_structure(record):
     for field in ("run_id", "delivery_id", "workflow"):
         if not _is_str(record[field]):
             errors.append(f"{field} must be a non-empty string")
+    if "set_id" in record and (not _is_str(record["set_id"]) or not TOKEN_RE.match(record["set_id"])):
+        errors.append("set_id must be a simple name")
     if record["profile"] not in PROFILES:
         errors.append("profile must be Lean, Balanced, or Compliance")
     if record["branch"] is not None and not isinstance(record["branch"], str):
@@ -1122,6 +1124,60 @@ def exclusive_lock(record_path):
 MAX_RECORD_BYTES = 5 * 1024 * 1024
 MAX_PLAN_BYTES = 2 * 1024 * 1024
 
+# Deliberate 'about' thresholds; exceeding them warns without blocking.
+HISTORY_ENTRY_LINES = 15
+CHECK_ITEM_CHARS = 160
+
+
+def record_size_warnings(record, package_dir):
+    """Non-blocking brevity warnings for HISTORY entries and checks items.
+
+    Read-only: never rewrites records. Compliance keeps full evidence and is
+    exempt. Unreadable history stays warning-free rather than erroring.
+    """
+    if not isinstance(record, dict):
+        return []
+    policy = record.get("policy")
+    if "Compliance" in (record.get("profile"), policy.get("profile_floor") if isinstance(policy, dict) else None):
+        return []
+    package_dir = Path(package_dir)
+    warnings = []
+    history_path = package_dir / "HISTORY.md"
+    if history_path.is_file():
+        try:
+            history_text = read_limited(history_path, MAX_PLAN_BYTES)
+        except (OSError, ProtocolError, ValueError):
+            history_text = None
+        if history_text is not None:
+            lines = history_text.splitlines()
+            entries, entry = [], []
+            for line in lines:
+                if line.startswith("# "):
+                    if entry:
+                        entries.append(entry)
+                    entry = [line]
+                elif entry:
+                    entry.append(line)
+            if entry:
+                entries.append(entry)
+            for block in entries:
+                body = [line for line in block[1:] if line.strip()]
+                if len(body) > HISTORY_ENTRY_LINES:
+                    warnings.append(
+                        f"HISTORY.md entry '{block[0][2:].strip()}' has {len(body)} non-blank lines; keep entries at most about {HISTORY_ENTRY_LINES} lines"
+                    )
+    results = record.get("stage_results")
+    for index, result in enumerate(results if isinstance(results, list) else []):
+        if not isinstance(result, dict):
+            continue
+        checks = result.get("checks")
+        for item in checks if isinstance(checks, list) else []:
+            if isinstance(item, str) and len(item) > CHECK_ITEM_CHARS:
+                warnings.append(
+                    f"stage_results[{index}] ({result.get('stage')}): a checks item is {len(item)} characters; keep checks at most about {CHECK_ITEM_CHARS} characters"
+                )
+    return warnings
+
 
 def read_limited(path, limit):
     path = Path(path)
@@ -1206,7 +1262,7 @@ def update_record(record_path, mutate, expected_revision, plan_path=None, policy
 
 
 def approve_plan(record_path, plan_path, expected_revision, make_record, by, expected_fingerprint=None, gate_check=None,
-                 delegation=None, policy_source=None):
+                 delegation=None, policy_source=None, extra=None):
     """Record approval in PLAN.md and the run record as one locked operation.
 
     With `delegation` the approver is the validator acting for a human-approved policy, and only a package with no
@@ -1229,6 +1285,8 @@ def approve_plan(record_path, plan_path, expected_revision, make_record, by, exp
             fields.update({"granted_by": delegation["granted_by"], "policy_fingerprint": delegation["policy_fingerprint"]})
         edited = set_frontmatter(current, fields)
         updated = bind_plan(stored or make_record(), parse_plan(edited), delegation)
+        if extra:
+            updated = {**updated, **extra}
         updated["state_revision"] = (stored["state_revision"] + 1) if stored else 1
         errors = validate_record(updated, None, None, policy_source)
         if errors:
@@ -3016,15 +3074,21 @@ def parser():
     feature.add_argument("--slug", required=True)
     feature.add_argument("--workflow", default="feature")
     artifact = commands.add_parser("approve-artifact", help="record a human's approval of a PRD, backlog, epic, or design")
-    artifact.add_argument("--path", required=True, help="spec/<slug>/<ARTIFACT>.md")
+    artifact.add_argument("--path", required=False, default=None, help="spec/<slug>/<ARTIFACT>.md")
     artifact.add_argument("--by", required=True)
     artifact.add_argument("--expect-fingerprint", help="refuse unless the artifact still has this fingerprint (from feature-next)")
+    artifact.add_argument("--bundle", default=None, help="comma-separated PRD, BACKLOG, DESIGN, or EPIC-* items to approve together")
+    artifact.add_argument("--slug", default=None, help="feature folder holding the bundle artifacts")
     commands.add_parser("validate")
     commands.add_parser("inspect")
     following = commands.add_parser("next", help="print the next required action (read-only)")
     following.add_argument("--workflow", default="bug", help="used only before a run record exists")
     following.add_argument("--capabilities", default=None, help="comma-separated host capabilities; omit to skip the check")
     following.add_argument("--host", default=None, help="derive capabilities from a host profile's verified entries")
+    following.add_argument("--queue", default=None, help="comma-separated packages or delivery ids to walk as a queue")
+    statistics = commands.add_parser("stats", help="print read-only delivery statistics (read-only)")
+    statistics.add_argument("--packages", default=None,
+                            help="comma-separated package folders to cover instead of all of spec/")
     approve = commands.add_parser("approve")
     approve.add_argument("--by", required=True)
     approve.add_argument("--workflow", default="bug")
@@ -3034,6 +3098,9 @@ def parser():
     approve.add_argument("--epic-security-policy", choices=EPIC_POLICIES, default="risk-based")
     approve.add_argument("--mandatory-stage", action="append", default=[], choices=STAGES)
     approve.add_argument("--expected-revision", type=int)
+    approve.add_argument("--set", dest="set_items", default=None,
+                         help="comma-separated packages or delivery ids to approve together as one set")
+    approve.add_argument("--set-id", dest="set_id", default=None, help="optional set name stored on each run record")
     move = commands.add_parser("transition")
     move.add_argument("--to", required=True, choices=STATUSES)
     move.add_argument("--expected-revision", type=int, required=True)
@@ -3062,6 +3129,8 @@ def parser():
     disposition.add_argument("--expected-revision", type=int, required=True)
     checker = commands.add_parser("check-plan", help="report plan defects before approval (read-only)")
     checker.add_argument("--tech", default=None, help="TECH.md with policy bullets (default: .github/TECH.md when present)")
+    brief = commands.add_parser("acceptance-brief", help="list every queued package awaiting acceptance (read-only)")
+    brief.add_argument("--queue", default=None, help="comma-separated packages or delivery ids")
     commands.add_parser("policy", help="show the approval policy, whether it may decide now, and its fingerprint (read-only)")
     digest = commands.add_parser("digest", help="list delegated decisions that no human has reviewed; --ack or --reject records the review")
     digest.add_argument("--ack", action="store_true", help="acknowledge every unreviewed delegated decision (resets the counter)")
@@ -3162,20 +3231,573 @@ def digest_command(arguments):
     }
 
 
+def package_next(arguments, repo, package_dir, plan_text, plan, record):
+    workflow = load_workflow(record["workflow"] if record else arguments.workflow)
+    capabilities = None
+    source = "unchecked"
+    if arguments.capabilities is not None and arguments.host is not None:
+        raise ProtocolError(EXIT_USAGE, "usage", "Use either --capabilities or --host, not both")
+    if arguments.capabilities is not None:
+        capabilities = [item for item in arguments.capabilities.split(",") if item]
+        source = "explicit"
+    elif arguments.host is not None:
+        capabilities = load_host_capabilities(arguments.host)
+        source = f"host:{arguments.host}"
+    problems = validate_structure(record) if record else []
+    if problems:
+        raise invalid("record_invalid", "; ".join(problems))
+    candidate = facts(repo, package_dir, record) if record and record["candidate"] else None
+    delegation = Delegation(
+        repo, package_dir, workflow, plan_text, read_tech_text(repo),
+        candidate["changed_paths"] if candidate else None,
+    )
+    fingerprint = candidate["fingerprint"] if candidate else None
+    return {**next_action(workflow, record, plan, fingerprint, capabilities, delegation), "capability_source": source}
+
+
+def comma_items(raw, what):
+    items = [item.strip() for item in raw.split(",") if item.strip()]
+    if not items:
+        raise ProtocolError(EXIT_USAGE, "usage", f"{what} needs a comma-separated list")
+    return items
+
+
+def package_name(repo_root, package_dir):
+    return package_dir.resolve().relative_to(Path(repo_root)).as_posix()
+
+
+def resolve_set_item(repo, item):
+    try:
+        return resolve_package(repo, item)
+    except ProtocolError:
+        pass
+    if not TOKEN_RE.match(item):
+        raise ProtocolError(EXIT_USAGE, "usage", f"Cannot resolve a package or delivery id {item!r}")
+    repo_root = Path(repo).resolve()
+    parents = sorted({match.parent for match in repo_root.glob(f"spec/*/deliveries/{item}/PLAN.md")})
+    if len(parents) > 1:
+        raise ProtocolError(EXIT_USAGE, "usage", f"{item!r} names deliveries in several features; use the package path")
+    if not parents:
+        raise ProtocolError(EXIT_USAGE, "usage", f"No package folder matches {item!r}")
+    return resolve_package(repo, parents[0].relative_to(repo_root).as_posix())
+
+
+# --- delivery stats ---------------------------------------------------------
+
+HUMAN_STOP_KINDS = ("plan", "acceptance")
+
+
+def _human_stop(kind, name):
+    return 1 if _is_str(name) and not not_a_human(name) else 0
+
+
+def _hours_between(start, end):
+    if start is None or end is None:
+        return None
+    seconds = (end - start).total_seconds()
+    return round(seconds / 3600.0, 2) if seconds >= 0 else None
+
+
+def package_stats(record, label):
+    """Per-delivery-package aggregates; a metric stays None (unavailable) when the record cannot supply it.
+
+    Envelope values that cannot supply a metric degrade to unavailable; a structurally
+    broken stage_results raises and stats_command routes that record to unparsed.
+    """
+    acceptance = record.get("acceptance")
+    acceptance = acceptance if isinstance(acceptance, dict) else {}
+    schema4 = not is_legacy_record(record)
+    plan = record.get("plan")
+    if isinstance(plan, dict):
+        plan_approval = plan.get("approval")
+        plan_approval = plan_approval if isinstance(plan_approval, dict) else {}
+    else:
+        plan_approval = {}
+    delegated = "policy_fingerprint" in acceptance
+    accepted = record.get("delivery_status") == "accepted" and acceptance.get("decision") == "accepted"
+    decided_by = acceptance.get("decided_by")
+    human_acceptance = (
+        record.get("delivery_status") in TERMINAL
+        and acceptance.get("decision") in ("accepted", "rejected")
+        and _is_str(decided_by) and not delegated and not not_a_human(decided_by)
+    )
+    stages = {}
+    results = record.get("stage_results")
+    if results is not None and not isinstance(results, list):
+        raise ValueError(f"{label}: stage_results must be a list")
+    for result in results or []:
+        findings = result.get("findings") if isinstance(result.get("findings"), list) else []
+        stages[result.get("stage")] = stages.get(result.get("stage"), 0) + sum(
+            1 for item in findings if isinstance(item, str))
+    delegation = record.get("delegation")
+    reviews = (delegation.get("reviews") if isinstance(delegation, dict) else None) or []
+    post_hoc = sum(1 for item in reviews
+                   if isinstance(item, dict) and item.get("kind") == "accept" and item.get("decision") == "rejected")
+    rejected = record.get("rejected_candidates") if schema4 else record.get("autonomous_rejection_count")
+    rejected = rejected if isinstance(rejected, int) and not isinstance(rejected, bool) and rejected >= 0 else None
+    repair = None if rejected is None else 1 if rejected > 0 else 0
+    return {
+        "package": label,
+        "schema": record.get("schema_version") if isinstance(record.get("schema_version"), int) else None,
+        "status": record.get("delivery_status"),
+        "human_stops": {
+            "plan": _human_stop("plan", plan_approval.get("approved_by")) if schema4 else None,
+            "acceptance": 1 if human_acceptance else (0 if record.get("delivery_status") in TERMINAL else None),
+        },
+        "plan_to_acceptance_hours": _hours_between(
+            parse_timestamp(plan_approval.get("approved_at")),
+            parse_timestamp(acceptance.get("decided_at")),
+        ) if record.get("delivery_status") in TERMINAL else None,
+        "repairs": rejected,
+        "repaired": repair,
+        "accepted": accepted,
+        "auto_accept": delegated and accepted,
+        "post_hoc_rejections": post_hoc,
+        "findings_by_stage": stages,
+    }
+
+
+def stats_command(arguments, repo):
+    """Read-only delivery statistics; never writes anything."""
+    repo = Path(repo).resolve()
+    if arguments.packages is not None:
+        folders = [resolve_set_item(repo, item)[1] for item in (arguments.packages.split(",")) if item]
+    else:
+        folders = [folder for folder in sorted((repo / "spec").glob("*")) if (folder / "deliveries").is_dir()]
+    if not folders:
+        raise ProtocolError(EXIT_USAGE, "usage", "No delivery packages with run records under spec/")
+    per_package, hours = [], []
+    aggregate = {
+        "deliveries": 0, "human_stops": 0, "repair_loops": 0,
+        "repaired_packages": 0, "accepted": 0, "auto_accepts": 0, "post_hoc_rejections": 0,
+        "findings_by_stage": {}, "unparsed": 0,
+    }
+    for folder in folders:
+        records = []
+        for record_path in [folder / "DELIVERY-RUN.json"] + sorted((folder / "deliveries").glob("*/DELIVERY-RUN.json")):
+            if not record_path.is_file() or record_path.is_symlink():
+                continue
+            try:
+                records.append(json.loads(read_limited(record_path, MAX_RECORD_BYTES)))
+            except (OSError, ValueError, RecursionError):
+                aggregate["unparsed"] += 1
+        label = folder.relative_to(repo).as_posix() if repo in folder.parents else folder.name
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            try:
+                per_package.append(package_stats(record, label))
+            except (ProtocolError, AttributeError, TypeError, ValueError):
+                # A structurally broken record is unparsed, never a crash of the whole aggregate.
+                aggregate["unparsed"] += 1
+    for row in per_package:
+        aggregate["deliveries"] += 1
+        for kind in HUMAN_STOP_KINDS:
+            if isinstance(row["human_stops"][kind], int):
+                aggregate["human_stops"] += row["human_stops"][kind]
+        if row["plan_to_acceptance_hours"] is not None:
+            hours.append(row["plan_to_acceptance_hours"])
+        if row["repairs"] is not None:
+            aggregate["repair_loops"] += row["repairs"]
+        if row["repaired"] == 1:
+            aggregate["repaired_packages"] += 1
+        if row["accepted"]:
+            aggregate["accepted"] += 1
+        if row["auto_accept"]:
+            aggregate["auto_accepts"] += 1
+        aggregate["post_hoc_rejections"] += row["post_hoc_rejections"]
+        for stage, count in row["findings_by_stage"].items():
+            aggregate["findings_by_stage"][stage] = aggregate["findings_by_stage"].get(stage, 0) + count
+    names = sorted({row["package"] for row in per_package})
+
+    def mean(values):
+        return round(sum(values) / len(values), 2) if values else None
+
+    return {
+        "read_only": True,
+        "scope": "packages" if arguments.packages is not None else "spec",
+        "packages": names,
+        "per_package": per_package,
+        "aggregate": dict(aggregate,
+            human_stops_per_package=round(aggregate["human_stops"] / aggregate["deliveries"], 2) if aggregate["deliveries"] else None,
+            repair_rate=round(aggregate["repaired_packages"] / aggregate["deliveries"], 2) if aggregate["deliveries"] else None,
+            auto_accept_rate=round(aggregate["auto_accepts"] / aggregate["accepted"], 2) if aggregate["accepted"] else None,
+            post_hoc_rejection_rate=(round(aggregate["post_hoc_rejections"] / aggregate["auto_accepts"], 2)
+                                     if aggregate["auto_accepts"] else None),
+            plan_to_acceptance_hours={
+                "mean": mean(hours), "min": min(hours) if hours else None,
+                "max": max(hours) if hours else None, "available": len(hours),
+            },
+        ),
+    }
+
+
+def next_queue_command(arguments, repo):
+    repo_root = Path(repo).resolve()
+    if arguments.package:
+        raise ProtocolError(EXIT_USAGE, "usage", "Use either --queue or --package, not both")
+    source = "unchecked"
+    entries, awaiting = [], []
+
+    def stop_entry(stop, status, reason):
+        entry = {**stop, "status": status or "unknown", "action": "inspect", "actor": "human", "reason": reason}
+        entries.append(entry)
+        return {"action": "inspect", "actor": "human", **entry, "awaiting_acceptance": awaiting,
+                "queue": entries, "capability_source": source}
+
+    for item in comma_items(arguments.queue, "--queue"):
+        _, package_dir = resolve_set_item(repo, item)
+        stop = {"package": package_name(repo_root, package_dir), "delivery_id": package_dir.name}
+        status = None
+        try:
+            record = read_record(package_dir / "DELIVERY-RUN.json")
+            status = record["delivery_status"] if record else "planned"
+            if not (package_dir / "PLAN.md").is_file():
+                raise invalid("plan_missing", "PLAN.md is missing")
+            plan_text = read_limited(package_dir / "PLAN.md", MAX_PLAN_BYTES)
+            plan = parse_plan(plan_text)
+            if record is not None and status == "planned" and plan["sequenced_after"]:
+                statuses = prerequisite_statuses(str(repo_root), plan)
+                open_names = sorted(name for name, state in statuses.items() if state != "accepted")
+                if open_names:
+                    entries.append({**stop, "status": status, "action": "await-prerequisite",
+                                    "actor": "coordinator", "waiting": True, "prerequisites": statuses,
+                                    "reason": "A prerequisite must be accepted before delivery starts: "
+                                              + ", ".join(open_names)})
+                    continue
+            payload = package_next(arguments, repo_root, package_dir, plan_text, plan, record)
+        except ProtocolError as error:
+            return stop_entry(stop, status, f"[{error.error}] {error.message}")
+        source = payload.get("capability_source", source)
+        entry = {**stop, **payload}
+        if entry["action"] == "done" or entry.get("status") == "awaiting-acceptance":
+            if entry.get("status") == "awaiting-acceptance":
+                awaiting.append(entry)
+            entries.append(entry)
+            continue
+        entries.append(entry)
+        if entry["actor"] == "human":
+            return {"action": entry["action"], **entry, "awaiting_acceptance": awaiting,
+                    "queue": entries, "capability_source": source}
+    if awaiting:
+        return {"action": "consolidate-acceptance", "actor": "coordinator", "awaiting_acceptance": awaiting,
+                "queue": entries, "capability_source": source}
+    actionable = [entry for entry in entries
+                  if entry.get("actor") not in ("human", "none") and not entry.get("waiting")]
+    if actionable:
+        return {**actionable[0], "awaiting_acceptance": awaiting, "queue": entries, "capability_source": source}
+    blocked = [entry for entry in entries if entry.get("waiting")]
+    if blocked:
+        return {"action": "blocked-prerequisites", "actor": "human", "waiting": blocked,
+                "queue": entries, "awaiting_acceptance": awaiting, "capability_source": source}
+    return {"action": "done", "actor": "none", "queue": entries, "awaiting_acceptance": awaiting,
+            "capability_source": source}
+
+
+def plan_set_gate_check(repo, workflow, package_dir):
+    def gate_check(parsed, text):
+        tech_text = read_tech_text(repo) if parsed["lane"] == "fast" else None
+        check_plan_gates(package_dir.parent.parent, workflow, parsed, text, tech_text)
+        if parsed["lane"] != "fast":
+            blocking = [item for item in check_plan(text, tech_text) if item["severity"] in BLOCKING_SEVERITIES]
+            if blocking:
+                raise invalid("plan_blocking", "Plan set refused: " + "; ".join(
+                    f"[{item['rule']}] {item['message']}" for item in blocking))
+    return gate_check
+
+
+def approve_set_command(arguments, repo):
+    repo_root = Path(repo).resolve()
+    if arguments.package:
+        raise ProtocolError(EXIT_USAGE, "usage", "Use either --set or --package, not both")
+    if not arguments.by or not_a_human(arguments.by):
+        raise invalid("human_required", "Approval needs a named human")
+    if arguments.set_id and not TOKEN_RE.match(arguments.set_id):
+        raise ProtocolError(EXIT_USAGE, "usage", "--set-id must be a simple name")
+    items = comma_items(arguments.set_items, "--set")
+    resolved = [resolve_set_item(repo, item) for item in items]
+    seen = set()
+    for _, package_dir in resolved:
+        identity = package_name(repo_root, package_dir)
+        if identity in seen:
+            raise ProtocolError(EXIT_USAGE, "usage", f"{identity} appears twice in the set")
+        seen.add(identity)
+    selected = load_workflow(arguments.workflow)
+    seen_plans = {}
+    for _, package_dir in resolved:
+        rel = package_name(repo_root, package_dir)
+        plan_path = package_dir / "PLAN.md"
+        if not plan_path.is_file():
+            seen_plans[rel] = invalid("plan_missing", f"{rel}: PLAN.md is missing")
+            continue
+        try:
+            stored = read_record(package_dir / "DELIVERY-RUN.json")
+            if stored is not None and not isinstance(stored, dict):
+                raise invalid("invalid_record", "Record must be a JSON object")
+            if stored is not None and is_legacy_record(stored):
+                raise invalid(
+                    "legacy_record",
+                    f"Legacy schema {stored['schema_version']} record is read-only history; "
+                    "migrate an open package with sdp-migrate",
+                )
+            if stored is not None:
+                problems = validate_structure(stored)
+                if problems:
+                    raise invalid("record_invalid", "; ".join(problems))
+                if stored.get("delivery_status") != "planned":
+                    raise invalid("invalid_transition",
+                                  f"A plan can only be approved while the package is planned; this one is "
+                                  f"{stored.get('delivery_status')}")
+            current = read_limited(plan_path, MAX_PLAN_BYTES)
+            parsed = parse_plan(current)
+            tech_text = read_tech_text(repo) if parsed["lane"] == "fast" else None
+            check_plan_gates(package_dir.parent.parent, selected, parsed, current, tech_text)
+            if parsed["lane"] != "fast":
+                blocking = [item for item in check_plan(current, tech_text) if item["severity"] in BLOCKING_SEVERITIES]
+                if blocking:
+                    raise invalid(
+                        "plan_blocking",
+                        "; ".join(f"[{item['rule']}] {item['message']}" for item in blocking))
+        except ProtocolError as error:
+            seen_plans[rel] = ProtocolError(error.code, error.error, f"{rel}: {error.message}")
+            continue
+        seen_plans[rel] = parsed["fingerprint"]
+    failures = [(rel, item) for rel, item in seen_plans.items() if isinstance(item, ProtocolError)]
+    if failures:
+        raise invalid("set_refused", "Plan set refused; nothing was approved: " + "; ".join(
+            f"{rel}: [{item.error}] {item.message}" for rel, item in failures))
+    policy = {
+        "profile_floor": arguments.profile_floor,
+        "epic_security_policy": arguments.epic_security_policy,
+        "mandatory_stages": sorted(set(arguments.mandatory_stage)),
+    }
+
+    def make_record_for(package_dir):
+        def make_record():
+            record = new_record(package_dir.name, arguments.workflow, arguments.profile, policy)
+            if arguments.set_id:
+                record["set_id"] = arguments.set_id
+            return record
+        return make_record
+
+    approved = []
+    fingerprints = {}
+    for item in items:
+        _, package_dir = resolve_set_item(repo, item)
+        rel = package_name(repo_root, package_dir)
+        extra = {"set_id": arguments.set_id} if arguments.set_id else None
+        stored = read_record(package_dir / "DELIVERY-RUN.json")
+        try:
+            updated = approve_plan(
+                package_dir / "DELIVERY-RUN.json", package_dir / "PLAN.md",
+                stored["state_revision"] if stored else None,
+                make_record_for(package_dir), arguments.by, seen_plans[rel],
+                plan_set_gate_check(repo, selected, package_dir), extra=extra)
+        except ProtocolError as error:
+            raise ProtocolError(error.code, error.error, f"{rel}: {error.message}")
+        approved.append(rel)
+        fingerprints[rel] = updated["plan"]["fingerprint"]
+    result = {"approved": approved, "plans": fingerprints}
+    if arguments.set_id:
+        result["set_id"] = arguments.set_id
+    return result
+
+
+def brief_entry(repo, package_dir, record, plan_text):
+    plan = parse_plan(plan_text)
+    fingerprint = record["candidate"]["fingerprint"]
+    front, body = split_plan(plan_text)
+    sections = _plan_sections(body.split("\n"), text_line_offset(plan_text, body))
+    outcome_section = _find_section(sections, "outcome")
+    outcome = ""
+    if outcome_section:
+        block = _labelled_block(outcome_section["lines"], lambda title: title == "outcome")
+        outcome = block["value"] if block else " ".join(
+            line.strip() for _, line in outcome_section["lines"] if line.strip())
+    results = [item for item in record["stage_results"] if item["candidate_fingerprint"] == fingerprint]
+    facts_now = facts(repo, package_dir, record)
+    return {
+        "package": package_name(repo, package_dir),
+        "delivery_id": package_dir.name,
+        "outcome": outcome,
+        "stages": [{"stage": item["stage"], "verdict": item["verdict"]} for item in results],
+        "findings": [finding for item in results for finding in item.get("findings", [])],
+        "checks": [check for item in results for check in item.get("checks", [])],
+        "changed_paths": record["candidate"]["changed_paths"],
+        "candidate_fingerprint": fingerprint,
+        "stale": facts_now["fingerprint"] != fingerprint,
+        "capability_source": record["capability_source"],
+        "state_revision": record["state_revision"],
+        "decision": record["acceptance"]["decision"],
+        "decide": "accept | reject | correct: <text> (per package)",
+        "record_with": [
+            f"--package {package_name(repo, package_dir)} transition --to accepted "
+            f"--decided-by <human> --expected-revision {record['state_revision']}",
+            f"--package {package_name(repo, package_dir)} transition --to rejected "
+            f"--decided-by <human> --expected-revision {record['state_revision']}",
+        ],
+    }
+
+
+def text_line_offset(plan_text, body):
+    return plan_text[:len(plan_text) - len(body)].count("\n") + 1
+
+
+def acceptance_brief_command(arguments, repo):
+    repo_root = Path(repo).resolve()
+    if arguments.package:
+        raise ProtocolError(EXIT_USAGE, "usage", "Use either --queue or --package, not both")
+    entries, blocked = [], []
+
+    def stop_entry(rel, status, reason):
+        return {"package": rel, "delivery_id": rel.rsplit("/", 1)[-1], "status": status,
+                "action": "inspect", "actor": "human", "reason": reason}
+
+    for item in comma_items(arguments.queue, "--queue"):
+        _, package_dir = resolve_set_item(repo, item)
+        rel = package_name(repo_root, package_dir)
+        record = read_record(package_dir / "DELIVERY-RUN.json")
+        if record is not None and not isinstance(record, dict):
+            blocked.append(stop_entry(rel, "unknown", "[invalid_record] Record must be a JSON object"))
+            continue
+        status = record.get("delivery_status") if record else "planned"
+        if is_legacy_record(record):
+            blocked.append(stop_entry(
+                rel, status,
+                f"[legacy_record] The run record is schema {record.get('schema_version')} (read-only history); "
+                "convert an open package with sdp-migrate"))
+            continue
+        if status != "awaiting-acceptance":
+            if entries or blocked:
+                blocked.append({"package": rel, "status": status})
+            continue
+        problems = validate_structure(record)
+        if problems:
+            blocked.append(stop_entry(rel, status, "[record_invalid] " + "; ".join(problems)))
+            continue
+        candidate = record.get("candidate")
+        if not isinstance(candidate, dict) or not FINGERPRINT_RE.match(str(candidate.get("fingerprint", ""))):
+            blocked.append(stop_entry(rel, status,
+                                      "[record_invalid] The awaiting record has no candidate fingerprint to brief"))
+            continue
+        if not (package_dir / "PLAN.md").is_file():
+            raise invalid("plan_missing", f"{rel}: PLAN.md is missing")
+        plan_text = read_limited(package_dir / "PLAN.md", MAX_PLAN_BYTES)
+        entries.append(brief_entry(repo_root, package_dir, record, plan_text))
+    if not entries and not blocked:
+        raise invalid("nothing_to_brief", "No package in the queue is awaiting acceptance")
+    return {
+        "awaiting_acceptance": entries, "skipped": blocked,
+        "decide": "accept | reject | correct: <text> (per package)",
+    }
+
+
+def bundle_items(arguments, repo):
+    if arguments.path:
+        raise ProtocolError(EXIT_USAGE, "usage", "Use either --bundle or --path, not both")
+    items = comma_items(arguments.bundle, "--bundle")
+    folder = slug_dir(repo, arguments.slug)
+    expanded, errors = [], []
+    for item in items:
+        if item == "EPIC-*":
+            match = sorted(path.name for path in folder.glob("EPIC-*.md"))
+            if match:
+                expanded.extend(match)
+            else:
+                errors.append(f"EPIC-*: no EPIC-*.md under spec/{arguments.slug}")
+            continue
+        if item in ("PRD", "BACKLOG", "DESIGN"):
+            expanded.append(f"{item}.md")
+        elif item.endswith(".md"):
+            errors.append(f"{item}: bundle items are PRD, BACKLOG, DESIGN, or EPIC-*")
+        else:
+            errors.append(f"{item}: bundle items are PRD, BACKLOG, DESIGN, or EPIC-*")
+    if len(expanded) != len(set(expanded)):
+        raise ProtocolError(EXIT_USAGE, "usage", "The bundle lists an artifact twice")
+    return folder, expanded, errors
+
+
+def approve_bundle_command(arguments, repo):
+    repo_root = Path(repo).resolve()
+    if not arguments.by or not_a_human(arguments.by):
+        raise invalid("human_required", "Approval needs a named human")
+    folder, expanded, errors = bundle_items(arguments, repo)
+    expected = arguments.expect_fingerprint.split(",") if arguments.expect_fingerprint else None
+    if expected and len(expected) != len(expanded):
+        raise ProtocolError(
+            EXIT_USAGE, "usage",
+            f"--expect-fingerprint needs one fingerprint per approved artifact ({', '.join(expanded) or 'none'})")
+    expected_map = dict(zip(expanded, expected)) if expected else {}
+    errors = list(errors)
+    texts = {}
+    for name in expanded:
+        try:
+            text = read_limited(folder / name, MAX_PLAN_BYTES)
+        except (ProtocolError, OSError) as error:
+            errors.append(f"{name}: {getattr(error, 'message', None) or 'artifact is missing'}")
+            continue
+        front, body = split_plan(text)
+        meta = parse_frontmatter(front)
+        if name in expected_map and plan_fingerprint(meta, body) != expected_map[name]:
+            errors.append(f"{name}: the artifact changed since the human reviewed it; show it again")
+            continue
+        if not body.strip() or weak_statement(body.strip()):
+            errors.append(f"{name}: the artifact is a placeholder; a named human approves real content")
+            continue
+        texts[name] = plan_fingerprint(meta, body)
+    if errors:
+        raise invalid("bundle_refused", "Artifact bundle refused; nothing was approved: " + "; ".join(errors))
+    active = {pid: status for pid, (status, _, _) in package_statuses(folder).items() if status in ACTIVE_STATUSES}
+    if active:
+        raise invalid("delivery_in_progress", "Shared specs are read-only during delivery; open packages: "
+                                             + ", ".join(sorted(active)))
+    approved = []
+    for name in expanded:
+        relative = f"spec/{arguments.slug}/{name}"
+        try:
+            with exclusive_lock(folder / name):
+                text = read_limited(folder / name, MAX_PLAN_BYTES)
+                front, body = split_plan(text)
+                meta = parse_frontmatter(front)
+                if name in expected_map and plan_fingerprint(meta, body) != expected_map[name]:
+                    raise invalid("artifact_changed",
+                                  "The artifact changed since the human reviewed it; show it again")
+                edited = set_frontmatter(text, {"status": "approved", "approved_by": arguments.by,
+                                                "approved_at": now()})
+                write_atomic_text(folder / name, edited)
+            approved.append(relative)
+        except ProtocolError as error:
+            raise ProtocolError(error.code, error.error, f"{name}: {error.message}")
+    return {"approved": approved, "bundle": expanded, "fingerprints": texts}
+
+
 def run(arguments):
-    if arguments.command == "feature-next":
+    command = arguments.command
+    if command == "feature-next":
         return feature_next(arguments.repo, arguments.slug, load_workflow(arguments.workflow))
-    if arguments.command == "approve-artifact":
+    if command == "approve-artifact" and getattr(arguments, "bundle", None):
+        return approve_bundle_command(arguments, arguments.repo)
+    if command == "approve-artifact" and getattr(arguments, "path", None):
         return approve_artifact(arguments.repo, arguments.path, arguments.by, arguments.expect_fingerprint)
-    if arguments.command == "policy":
+    if command == "approve-artifact":
+        raise ProtocolError(
+            EXIT_USAGE, "usage", "Use either --path or --bundle, not both or neither")
+    if command == "policy":
         return {"policy": Delegation(arguments.repo).summary()}
-    if arguments.command == "digest":
+    if command == "digest":
         return digest_command(arguments)
+    if command == "approve" and getattr(arguments, "set_items", None):
+        return approve_set_command(arguments, arguments.repo)
+    if command == "next" and getattr(arguments, "queue", None):
+        return next_queue_command(arguments, arguments.repo)
+    if command == "stats":
+        return stats_command(arguments, arguments.repo)
+    if command == "acceptance-brief":
+        return acceptance_brief_command(arguments, arguments.repo)
     if not arguments.package:
         raise ProtocolError(EXIT_USAGE, "usage", "--package is required for this command")
     repo, package_dir = resolve_package(arguments.repo, arguments.package)
     plan_path, record_path = package_dir / "PLAN.md", package_dir / "DELIVERY-RUN.json"
-    command = arguments.command
     if command != "check-plan":
         legacy = read_record(record_path)
         if legacy is not None and is_legacy_record(legacy):
@@ -3191,7 +3813,7 @@ def run(arguments):
 
     if command in ("validate", "inspect"):
         if record is None:
-            return {"status": "planned", "valid": True, "errors": []}
+            return {"status": "planned", "valid": True, "errors": [], "warnings": []}
         fingerprint = None
         if record["delivery_status"] == "awaiting-acceptance":
             fingerprint = facts(repo, package_dir, record)["fingerprint"]
@@ -3202,12 +3824,13 @@ def run(arguments):
             "rejected_candidates": record["rejected_candidates"],
             "capability_source": record["capability_source"],
         }
+        if errors:
+            raise ProtocolError(EXIT_INVALID, "invalid_record", "; ".join(errors))
         if command == "inspect" and record["candidate"]:
             fp = record["candidate"]["fingerprint"]
             summary["required_stages"] = sorted(required_stages(record, fp))
             summary["unsatisfied"] = unsatisfied_stages(record, fp)
-        if errors:
-            raise ProtocolError(EXIT_INVALID, "invalid_record", "; ".join(errors))
+        summary["warnings"] = record_size_warnings(record, package_dir)
         return summary
 
     if command == "next":

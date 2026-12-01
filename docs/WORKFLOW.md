@@ -130,6 +130,17 @@ only; `reject` is `transition --to rejected` by a named human.
 Manual: `/implement`, `/run-review`, `/audit-security`, `/qa-validate`. Manual mode suits
 expert control, troubleshooting, or runtimes without specialist dispatch.
 
+Several plans and gate artifacts are approved in one decision when every plan is written:
+`approve --set <p1>,<p2>,... --by <human>` binds each plan's own fingerprint; a plan that
+fails `check-plan` with a Critical or High finding refuses the whole set and names the
+failing plan, so a set approval never partially succeeds. `approve-artifact --bundle
+PRD,BACKLOG,EPIC-* --slug <slug> --by <human>` approves each gate artifact with its own
+fingerprint and refuses a placeholder, changed, or missing artifact by name.
+`next --queue <p1>,<p2>,...` walks several packages in that order, respects
+`sequenced_after`, stops at the first human-owned action, and names the package;
+`acceptance-brief --queue` lists every package awaiting acceptance so one consolidated
+brief can cover them, and each accept or reject decision is still recorded per package.
+
 The stages are expressed by capability instead of fixed agent names; `/run-workflow` is an
 alias of `/deliver`. On a host that verifies the `parallel-workers` capability, the
 coordinator runs the reviewer and any triggered security and QA stages concurrently on the
@@ -230,4 +241,11 @@ planned -> delivering -> awaiting-acceptance -> accepted
 completed stages, changed paths, compact verdicts, material findings, audit obligations, and
 the acceptance decision. `HISTORY.md` holds one concise final entry per delivery plus
 unresolved blocking or escalation entries; detailed logs stay in test or CI output and are
-referenced.
+referenced. Keep a delivery entry at most about 15 lines long and each checks item a short
+command or identifier of at most about 160 characters; `inspect` and `validate` warn,
+without blocking, when these are exceeded (Compliance is exempt).
+
+`sdp.py stats` is a read-only summary of run records under `spec/`: human stops,
+plan-to-acceptance time, repair rate, auto-accept and post-hoc rejection rates, and
+findings by stage, per package and in aggregate. A metric is `null` when the records
+cannot supply it.

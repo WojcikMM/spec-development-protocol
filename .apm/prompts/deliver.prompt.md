@@ -36,6 +36,13 @@ Advanced actions, each a validator command in the `sdp-workflows` skill:
 - `inspect` reports status without changing anything;
 - `reject` records the human's rejection (`transition --to rejected`).
 
+Several plans are approved in one decision with `approve --set <p1>,<p2>,... --by
+<human>`, and gate artifacts with `approve-artifact --bundle PRD,BACKLOG,EPIC-*
+--slug <slug> --by <human>`; each approval is recorded and fingerprinted per
+plan or artifact. `next --queue <p1>,<p2>,...` walks several packages in order,
+stops only where a human is needed, and `acceptance-brief --queue` lists every
+package awaiting acceptance.
+
 A schema 3 record is read-only history. An open schema 3 package is converted with
 `sdp-migrate`; accepted and rejected ones are never rewritten. The command mapping is in
 `docs/PROTOCOL.md`.

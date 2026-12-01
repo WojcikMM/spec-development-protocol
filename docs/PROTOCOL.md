@@ -48,6 +48,8 @@ Extends schema 3. Fields:
   by, reason }` with disposition `confirmed | not_present | accepted_risk`.
 - `rejected_candidates`: integer (replaces `autonomous_rejection_count`).
 - `pending_audit[]`, `acceptance`, optional `compliance`.
+- optional `set_id`: the name of the `approve --set` decision that approved the plan,
+  present only when a set approval declared it.
 
 A reader supports schema 4 and refuses an unknown newer schema. Schema 3 records are
 read-only history: `inspect` and `validate` read them (`legacy: true`, with a conversion hint
@@ -373,8 +375,45 @@ they reviewed. `/run-workflow` is an alias. The advanced actions are validator c
 | `inspect` | `inspect` and `next`, both read-only |
 | `reject` | `transition --to rejected --decided-by <human> --reason <why>` |
 | a correction | `transition --to changes-requested --decided-by <human> --reason <text>`; a changed contract continues with `transition --to planned` |
+| several plans | `approve --set <p1>,<p2>,... --by <human> [--set-id <name>]` (no `--package`) |
+| several gate artifacts | `approve-artifact --bundle PRD,BACKLOG,EPIC-* --slug <slug> --by <human>` |
+| a delivery queue | `next --queue <p1>,<p2>,...` and `acceptance-brief --queue <p1>,<p2>,...`, both read-only |
 
 `raise-profile` changes only `profile`; the added stages appear in the next `next` result.
+
+### Plan sets, queues, and bundle approval
+
+`approve --set` approves several already-written plans in one human decision. Each plan is
+approved with its own fingerprint and its own run record, and an optional `--set-id <name>`
+is stored on each record. Every plan and its run record are checked before anything is
+written: a plan missing `PLAN.md`, failing a gate, failing `check-plan` with a Critical or
+High finding, or a package that is not `planned` refuses the whole set (`set_refused`) and
+names each failing package with its reason, so a set approval can never partially succeed.
+Editing one plan afterwards voids only that plan's approval, because each approval binds
+its own fingerprint.
+
+`next --queue` walks packages or delivery ids in the given order and reports, per package,
+use the same next action as `next`. It stops at the first human-owned action (`await-plan-approval`,
+`replan`, `resolve-block`, `escalate-to-human`, `blocked-capability`, `inspect`) and names the
+package; packages whose prerequisite is not `accepted` are reported as `await-prerequisite` and
+skipped. A package whose plan or run record cannot be read is reported as `inspect` instead of
+crashing the walk. A package that is `awaiting-acceptance` is collected rather than
+stopping the walk; with any
+awaiting package the queue returns `consolidate-acceptance`, naming every package awaiting
+acceptance. `acceptance-brief --queue` is the matching read-only command: it lists every awaiting package with its
+outcome, stage verdicts, findings, changed paths, and capability source, and names the
+per-package packages, which keep their transition commands and revisions. Acceptance
+decisions stay per package: `transition --to accepted|rejected` each bind their own
+package fingerprint.
+
+`approve-artifact --bundle PRD,BACKLOG,EPIC-* --slug <slug>` approves several gate
+artifacts in one human decision. `EPIC-*` expands to every `EPIC-*.md` in the feature
+folder; an empty expansion refuses the bundle. An optional
+`--expect-fingerprint <f1>,<f2>,...` (one per expanded artifact, in expansion order,
+from `feature-next`) binds each artifact: the fingerprint is re-derived under the write
+lock, so a changed artifact refuses the whole bundle, per artifact. A placeholder or empty
+artifact, a missing file, or an active open package for the feature also refuses the
+bundle. Nothing is approved unless every artifact passes.
 
 ### Feature gates
 

@@ -45,6 +45,21 @@ An agent that authors an artifact leaves it as `draft`. A downstream manual
 gate requires approved metadata. Bare `/deliver` is the one convenience action
 that may approve the active `PLAN.md` and immediately execute it.
 
+Several plans or gate artifacts may be approved in one human decision when
+every plan is written:
+
+- `approve --set <p1>,<p2>,... --by <human>` records each plan's own approval
+  and fingerprint. A plan that fails `check-plan` with a Critical or High
+  finding refuses the whole set and names the failing plan; nothing else in the
+  set is approved. An optional `--set-id <name>` is stored on each run record.
+- `approve-artifact --bundle PRD,BACKLOG,EPIC-* --slug <slug> --by <human>`
+  approves each named gate artifact with its own fingerprint; a placeholder,
+  changed, or missing artifact refuses the whole bundle and names it.
+- `next --queue <p1>,<p2>,...` walks the packages in that order, stops at the
+  first human-owned action, and names the package; `acceptance-brief --queue
+  <p1>,<p2>,...` lists every package awaiting acceptance with its recorded
+  stage results and the per-package decision commands.
+
 Do not require content hashes for normal approval. Compliance profile may add a
 plan digest and immutable archive when project policy requires them.
 
@@ -352,7 +367,11 @@ Use the package `DELIVERY-RUN.json` as a small resume checkpoint:
 Reference existing test/CI logs instead of copying them into Markdown. Successful
 stages need a verdict and evidence reference, not a narrative report in several
 files. The package `HISTORY.md` receives one final delivery summary plus
-unresolved blocking/escalation entries.
+unresolved blocking/escalation entries. Keep a delivery entry at most about 15
+lines long and each `Checks` item a short command or identifier of at most
+about 160 characters; `sdp.py validate` and `inspect` emit non-blocking size
+warnings when these are exceeded, and Compliance is exempt because it keeps
+full evidence.
 
 Compliance extensions may add manifests, hashes, environment fingerprints,
 detailed command evidence, model identity when exposed, and retention data.

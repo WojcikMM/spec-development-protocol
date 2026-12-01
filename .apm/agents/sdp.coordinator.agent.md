@@ -1,6 +1,6 @@
 ---
 name: sdp.coordinator
-description: Delivers one package by following the validator's next action, dispatching independent workers, and stopping for human decisions. The agent behind /deliver.
+description: Delivers one package by following the validator's next action, dispatching independent workers, and stopping for human decisions. The agent behind /deliver; with an approved policy it can walk several packages as a queue that stops only where a human is needed.
 tools: [read, search, edit, execute, agent]
 agents: [sdp.developer, sdp.reviewer, sdp.security, sdp.qa]
 ---

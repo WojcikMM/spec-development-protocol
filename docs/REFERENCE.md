@@ -66,12 +66,19 @@ command takes `--repo <path>` and `--json`; package commands also take
 | Command | Purpose |
 | --- | --- |
 | `check-plan` | Read-only plan check before approval: findings `{rule, severity, message, location}`; exit 4 on any Critical or High finding. `--tech <path>` overrides `.github/TECH.md` for the optional protected, security-trigger, and doc-sync bullets |
-| `next`, `inspect`, `validate` | Read-only: the next required action, the record summary, the record check |
-| `approve`, `transition`, `result`, `disposition`, `raise-profile` | Record a plan approval, a status change, a stage verdict, a trigger disposition, or a raised assurance profile |
-| `feature-next`, `approve-artifact` | Feature gates: the next feature-level action and a human's artifact approval |
+| `next`, `inspect`, `validate` | Read-only: the next required action, the record summary, the record check. `next --queue <p1>,...` walks several packages in order and stops at the first human-owned action |
+| `stats` | Read-only: delivery statistics over `spec/` (or `--packages <p1>,...`), per package and in aggregate; a metric is `null` when the records cannot supply it |
+| `acceptance-brief --queue <p1>,...` | Read-only: every queued package awaiting acceptance, with the per-package decision commands |
+| `approve`, `transition`, `result`, `disposition`, `raise-profile` | Record a plan approval, a status change, a stage verdict, a trigger disposition, or a raised assurance profile. `approve --set <p1>,... --by <human> [--set-id <name>]` approves several plans in one decision |
+| `feature-next`, `approve-artifact` | Feature gates: the next feature-level action and a human's artifact approval. `approve-artifact --bundle PRD,BACKLOG,EPIC-* --slug <slug> --by <human>` approves several gate artifacts in one decision |
 
 `inspect` and `validate` also read a schema 3 record as read-only history (`legacy: true`);
 every command that writes refuses one with `legacy_record`.
+
+`inspect` and `validate` also emit non-blocking brevity `warnings` when a
+`HISTORY.md` entry is longer than about 15 lines or a stage-result `checks`
+item is longer than about 160 characters. Warnings never change `valid` or the
+exit code; the Compliance profile is exempt because it keeps full evidence.
 
 Exit codes: 0 success, 1 invalid record, 2 usage or environment error, 3 stale writer or
 lock conflict, 4 `check-plan` found a Critical or High finding.
@@ -88,6 +95,7 @@ lock conflict, 4 `check-plan` found a Critical or High finding.
 | `DESIGN.md` | Contracts, boundaries, decisions |
 | `PLAN.md` | Outcome, work, boundary, verification, autonomy |
 | `PLAN-LITE.md` | Fast-lane plan for size S, risk Low, uncertainty Resolved changes (`lane: fast`, `basis:`) |
+| `APPROVAL-POLICY.md` | Opt-in approval policy: a named human approves a scoped, expiring delegation once (default conservative, `on_accept: none`) |
 | `DELIVERY-RUN.json` | Compact resume state |
 | `HISTORY.md` | Final outcomes and unresolved blocks |
 | `template.agent.md`, `template.prompt.md`, `template.skill.md` | Starters for custom agents, prompts, and skills |
