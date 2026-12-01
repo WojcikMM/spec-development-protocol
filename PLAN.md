@@ -84,7 +84,7 @@ user files, credentials, repository settings, or installed global plugins.
 ## Ordered Steps
 
 Progress: Steps 01-07, 08a, 09, 10 (local part and the hosted APM channel), 11 (including
-the authorized 2.0.0-rc.1 prerelease rehearsal), 12, and 13 (installers retired) are
+the authorized prerelease rehearsal), 12, and 13 (installers retired) are
 accepted: packages `sdp-2-baseline-DP-1`,
 `sdp-2-protocol-DP-1`, `sdp-2-core-DP-1`, `sdp-2-skills-DP-1`, `sdp-2-workflow-DP-1`,
 `sdp-2-hosts-DP-1`, `sdp-2-init-DP-1`, `sdp-2-feature-DP-1`, `sdp-2-migrate-DP-1`,
@@ -102,11 +102,11 @@ covers the worker-agent consolidation), and nothing was removed from the stable 
 five packages were accepted on the owner's explicit chat exception (2026-11-09), which
 waived the wait after delivery, and `sdp-2-feature-DP-4` was accepted under the same
 standing exception. The `step-11-github-rehearsal` obligation closed on 2026-11-09 under
-the same exception: tag `v2.0.0-rc.1` on `d5f28ba` started the first-ever release run
+the same exception: the authorized rehearsal tag on `d5f28ba` started the first-ever release run
 42648216366, whose build and publish jobs succeeded, the prerelease published with assets
 matching a local build byte for byte, and the hosted APM channel installed the prerelease
 (`sdp-2-release-DP-5`); host qualification, the Copilot CLI and Claude marketplace
-channels, and the `0.6.0` release (prepared, pending its authorized tag) stay open. Step 06's exit criterion is only partly met: GitHub Copilot CLI is
+channels, and the `0.7.0` release (prepared, pending its authorized tag) stay open. Step 06's exit criterion is only partly met: GitHub Copilot CLI is
 smoke-tested, but Claude Code was unavailable and is blocked, tracked as the open
 obligation `step-06-claude-code-qualification`; no host has executed a full delivery.
 Protocol design is in [docs/PROTOCOL.md](docs/PROTOCOL.md), the validator is in
@@ -341,8 +341,8 @@ unknown versions, unresolved audits, and backup restoration.
 **Status:** local part accepted (package `sdp-2-bundles-DP-1`): version authority and
 tag convention, pinned APM, deterministic verified ZIP, `tests/packaging/`, and the
 catalog decision in [docs/RELEASING.md](docs/RELEASING.md). The hosted APM channel was
-exercised by the 2.0.0-rc.1 rehearsal (2026-11-09, `sdp-2-release-DP-5`): the channel
-installed the prerelease and the lockfile recorded `resolved_ref: v2.0.0-rc.1` with the
+exercised by the prerelease rehearsal (`sdp-2-release-DP-5`): the channel
+installed the prerelease and the lockfile recorded the resolved ref with the
 tagged commit. Not done: installs through the Copilot CLI and Claude marketplace hosted
 channels, which load a local directory live and need a published repository and a tag
 (the APM part of `step-10-hosted-catalog-rehearsal` is closed; the marketplace-channel
@@ -371,7 +371,7 @@ are not presented as ready-to-install plugin bundles.
 
 **Status:** accepted (packages `sdp-2-release-DP-1`, authored and tested locally with the
 owner's authorization, and `sdp-2-release-DP-5`): the separately authorized prerelease
-rehearsal ran on 2026-11-09. Tag `v2.0.0-rc.1` on `d5f28ba` started
+rehearsal ran on the fork. The rehearsal tag on `d5f28ba` started
 [release run 42648216366](https://github.com/wojcikmm-dnv/spec-development-protocol/actions/runs/42648216366);
 both jobs succeeded on the first run, the prerelease was published with `SHA256SUMS` and
 metadata, its ZIP matched a local build byte for byte, and the hosted APM channel and a
@@ -421,9 +421,9 @@ after Step 14.
   catalog submissions, ZIP usage, stable/prerelease selection, and updates.
 - [ ] Document manual fallback, runtime requirements, validation limits,
   ownership, migration range, rollback, and mixed-install detection.
-- [x] Add the 2.0 changelog entry with breaking changes and migration steps.
+- [x] Add the prerelease changelog entry with breaking changes and migration steps.
   Avoid claims of untested host support or measured productivity gains. Published in
-  the `2.0.0-rc.1` section (`sdp-2-release-DP-5`).
+  the prerelease changelog section (`sdp-2-release-DP-5`).
 
 **Why:** Users need a reliable setup and delivery path, not an architecture pitch.
 **Depends on:** Steps 09-11; draft docs alongside implementation and finalize here.
@@ -434,7 +434,7 @@ environment; validate links, package names, commands, and compatibility claims.
 ### Step 13 - Retire Legacy Installers and Superseded Components
 
 **Status:** accepted (package `sdp-2-release-DP-4`, delivered and accepted on the owner's
-chat approval, 2026-11-09). The gate deviation is recorded honestly: no 2.0
+chat approval). The gate deviation is recorded honestly: no 2.0
 release is published and the hosted-channel rehearsal is pending, and the owner approved the
 removal with that gap known. The superseded-component coverage check is recorded in
 `sdp-2-feature-DP-4`: no current agent or prompt is superseded while the schema 4 path is

@@ -134,11 +134,11 @@ class PublishFlowTests(Base):
         self.assertLess(self.store.calls.index("create"), self.store.calls.index("publish:False"))
 
     def test_a_prerelease_tag_is_never_published_as_stable(self):
-        directory = self.assets(tag="v2.0.0-rc.1")
-        report = self.run_publish(directory, tag="v2.0.0-rc.1")
+        directory = self.assets(tag="v0.3.0-rc.1")
+        report = self.run_publish(directory, tag="v0.3.0-rc.1")
         self.assertTrue(report["prerelease"])
         self.assertIn("publish:True", self.store.calls)
-        self.assertTrue(self.store.releases["v2.0.0-rc.1"]["prerelease"])
+        self.assertTrue(self.store.releases["v0.3.0-rc.1"]["prerelease"])
 
     def test_rerunning_after_publication_changes_nothing(self):
         directory = self.assets()
@@ -555,8 +555,8 @@ class HttpAdapterTests(Base):
         self.assertEqual("legacy", self.server.state["patches"][-1]["make_latest"])
 
     def test_a_prerelease_is_never_made_latest_over_http(self):
-        self.server.state["tags"]["v2.0.0-rc.1"] = ("commit", SHA)
-        self.run_publish(self.assets(tag="v2.0.0-rc.1"), tag="v2.0.0-rc.1")
+        self.server.state["tags"]["v0.3.0-rc.1"] = ("commit", SHA)
+        self.run_publish(self.assets(tag="v0.3.0-rc.1"), tag="v0.3.0-rc.1")
         patch = self.server.state["patches"][-1]
         self.assertEqual(("false", True), (patch["make_latest"], patch["prerelease"]))
 

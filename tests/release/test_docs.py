@@ -188,7 +188,7 @@ class ClaimTests(unittest.TestCase):
         if not tags:
             self.skipTest("no tags in this checkout")
         for document in DOCS:
-            # Tag names may carry prerelease suffixes such as v2.0.0-rc.1.
+            # Tag names may carry prerelease suffixes such as v0.7.0-rc.1.
             for tag in set(re.findall(r"(?:SDP_BRANCH=|#)(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b", document.read_text(encoding="utf-8"))):
                 self.assertIn(tag, tags, f"{document.name} pins {tag}")
 
@@ -212,8 +212,8 @@ class ClaimTests(unittest.TestCase):
         rehearsal = text.split("## Verified release rehearsal")[1].split("\n## ")[0]
         for evidence in ("42648216366", "d5f28ba436c6b28e7df7862decde5b1d7c615701",
                          "5f9f52042c8c7179da58b0807aad95c74779e3173f99c6f41a42659b2e4a0a9e",
-                         "prerelease: true", "draft: false", "v2.0.0-rc.1",
-                         "resolved_ref: v2.0.0-rc.1", "sha256sum -c"):
+                         "prerelease: true", "draft: false", "resolved_commit: d5f28ba436c6b28e7df7862decde5b1d7c615701",
+                         "sha256sum -c", "0.x"):
             self.assertIn(evidence, rehearsal)
         self.assertIn("does not prove", rehearsal)
         pending = text.split("## What is not verified")[1]

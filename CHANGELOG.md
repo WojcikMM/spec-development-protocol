@@ -6,7 +6,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
-## [Unreleased]
+## [0.7.0] - 2026-12-02
 
 ### Added
 
@@ -175,7 +175,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 ## [0.6.0] - 2026-11-10
 
 First stable release of the schema-4 line, numbered with the 0.x line the released tags
-use. It carries the content rehearsed by the published prerelease of 2026-11-09, which
+use. It carries the content rehearsed by the published fork prerelease, which
 exercised the tagged release path end to end (release run 42648216366), plus the release
 preparation itself.
 

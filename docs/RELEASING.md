@@ -10,7 +10,9 @@ that starts a release is always a manual, owner-authorized act.
 `.claude-plugin/plugin.json`, and the version listed in `.claude-plugin/marketplace.json`
 must agree with it, and the manifest `name` must match. `python scripts/build-release.py
 `--check` verifies this. Versions must be strict semantic versions (`1.2.3`, `0.6.0`,
-`2.0.0-rc.1`); a leading `v` belongs only to the Git tag.
+`0.7.0-rc.1`); a leading `v` belongs only to the Git tag. SDP stays on the `0.x`
+version line until a deliberate `1.0.0`; do not cut `1.x` or `2.x` versions before
+that decision.
 
 Release tags use `v<semver>` (`apm.yml` sets `marketplace.build.tagPattern` to
 `v{version}`). Older tags such as `0.5.4` and `spec-development-protocol-v0.4.0` remain as
@@ -106,7 +108,7 @@ settings that this repository does not configure.
 ### Preparing a prerelease rehearsal locally
 
 Local preparation does not authorize publication. Until the owner authorized the
-rehearsal on 2026-11-09, `2.0.0-rc.1` was a proposed rehearsal version,
+rehearsal, the proposed rehearsal version was
 not the current package version or an approved release; the authorized tag cut it
 (see Verified release rehearsal).
 
@@ -129,9 +131,9 @@ not the current package version or an approved release; the authorized tag cut i
   Installation checks do not qualify full delivery execution; paid AI host trials
   require a separately agreed spending limit.
 
-The legacy install scripts were retired on the owner's explicit approval (2026-11-09)
-while the `0.6.0` release tag and Claude Code qualification are still pending; the hosted
-APM channel and the release path were exercised by the 2.0.0-rc.1 rehearsal (see Verified
+The legacy install scripts were retired on the owner's explicit approval
+while the `0.7.0` release tag and Claude Code qualification are still pending; the hosted
+APM channel and the release path were exercised by the prerelease rehearsal (see Verified
 release rehearsal), and released 0.5.x tags keep the scripts. Superseded-agent and prompt
 removal remains gated by compatibility mappings, coverage checks, and
 explicit removal approval. No rehearsal checklist waives those gates or human acceptance.
@@ -177,11 +179,12 @@ compared the release runner's archive: its digest matched a local build byte for
 
 ## Verified release rehearsal
 
-On 2026-11-09 the owner authorized prerelease publication on the fork (the "go ahead"
+The owner authorized prerelease publication on this fork (the "go ahead"
 chat approval of the tag push the roadmap listed as needing separate owner
-authorization). Commit `d5f28ba436c6b28e7df7862decde5b1d7c615701` carries version
-`2.0.0-rc.1`, marketplace range `^2.0.0-rc.1`, and the `2.0.0-rc.1` changelog section.
-Tag `v2.0.0-rc.1` was pushed together with `main`, which started
+authorization). Commit `d5f28ba436c6b28e7df7862decde5b1d7c615701` carried the rehearsal
+prerelease version (a `v`-tagged `-rc` version), a matching marketplace range, and its
+own changelog section; SDP has since stayed on the `0.x` version line and the rehearsal
+tag is retired history. The rehearsal tag was pushed together with `main`, which started
 [release run 42648216366](https://github.com/wojcikmm-dnv/spec-development-protocol/actions/runs/42648216366);
 its build and publish jobs succeeded on the first run.
 
@@ -196,8 +199,8 @@ its build and publish jobs succeeded on the first run.
   checksum disclaimer.
 
 The hosted APM channel was exercised in a disposable location: `apm install --target
-claude wojcikmm-dnv/spec-development-protocol#v2.0.0-rc.1` installed `2.0.0-rc.1`, and
-the lockfile records `resolved_ref: v2.0.0-rc.1` with
+WojcikMM/spec-development-protocol#<rehearsal tag>` installed the rehearsal version, and
+the lockfile records the resolved ref with
 `resolved_commit: d5f28ba436c6b28e7df7862decde5b1d7c615701`. `sdp-init` from the
 installed location previewed, applied (creating `.github/TECH.md` and `spec/`), and
 applied a second time with `ok: true` and the project holding one `TECH.md` and `spec/`.

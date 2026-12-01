@@ -2,7 +2,8 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-SDP is an open-source, spec-driven delivery framework for AI coding agents, built for GitHub
+SDP is an open-source AI factory for agentic workflows: a spec-driven delivery framework that
+turns AI coding agents into a governed engineering pipeline, built for GitHub
 Copilot Agent Mode. It keeps product intent, implementation, independent assurance, and human
 acceptance connected without forcing compliance-grade ceremony onto every change.
 
@@ -47,15 +48,15 @@ routing, and parallel delivery.
 
 | Channel | Command | Status |
 | --- | --- | --- |
-| APM | `apm install WojcikMM/spec-development-protocol` | Bundle built and tested here; the `2.0.0-rc.1` prerelease install from the fork was exercised 2026-11-09 *(pass `--target` in a project without detected hosts)* |
+| APM | `apm install WojcikMM/spec-development-protocol` | Bundle built and tested here; the hosted prerelease install from the fork was exercised *(pass `--target` in a project without detected hosts)* |
 | GitHub Copilot CLI marketplace | `copilot plugin marketplace add WojcikMM/spec-development-protocol` | Verified with a local directory only; the hosted marketplace install is not exercised |
 | Claude Code marketplace | generated `.claude-plugin/` files | Not tested (Claude Code was unavailable) |
-| Release ZIP | from a GitHub release | `2.0.0-rc.1` prerelease published by the release workflow (2026-11-09); its ZIP matched a locally built archive byte for byte |
+| Release ZIP | from a GitHub release | A prerelease published by the release workflow on this fork; its ZIP matched a locally built archive byte for byte |
 
 Which version has what: the released 0.5.x tags contain the stable agents, prompts,
 instructions, and six skills (API, UI, migration, errors, tests, and the template assets). The `sdp-init`, `sdp-migrate`,
 validator, and workflow skills described below exist on the current `main` branch and already ship in the published
-`2.0.0-rc.1` prerelease and `0.6.0`, the release version of this line (prepared, pending its release tag). Pin a released
+prerelease on this fork and `0.7.0`, the release version of this line (prepared, pending its release tag). Pin a released
 tag rather than a moving branch, for example `apm install WojcikMM/spec-development-protocol#v0.5.4`; that gives you the
 stable workflow only. Details, the APM versus native plugin difference, stable versus
 prerelease tags, updating, and the manual fallback are in

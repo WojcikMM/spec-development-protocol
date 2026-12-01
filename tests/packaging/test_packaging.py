@@ -171,7 +171,7 @@ class ConsistencyTests(unittest.TestCase):
             with self.subTest(version=bad):
                 root = make_root(Path(self.tmp.name) / ("v" + bad.replace(".", "_")), version=bad)
                 self.assertTrue(any("semantic version" in p for p in release.consistency_problems(root)), bad)
-        for good in ("1.2.3", "2.0.0-rc.1", "2.0.0+build.5"):
+        for good in ("1.2.3", "0.7.0-rc.1", "0.7.0+build.5"):
             with self.subTest(version=good):
                 root = make_root(Path(self.tmp.name) / ("g" + good.replace(".", "_")), version=good)
                 self.assertEqual([], release.consistency_problems(root))
