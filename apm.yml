@@ -1,7 +1,7 @@
 name: spec-development-protocol
-version: 0.5.4
-description: An AI-agentic framework for spec-driven engineering — structured, 
-  traceable, and ready for both greenfield and legacy web projects.
+version: 0.7.0
+description: An AI factory for agentic software delivery — governed workflows that turn
+  coding agents into a spec-first, traceable engineering pipeline.
 author: Michal Wojcik
 license: MIT
 # Which agent platforms to deploy to.
@@ -50,37 +50,10 @@ marketplace:
   #   apm pack --marketplace=claude,codex --json | jq -r '.marketplace.outputs[].path'
 
   packages:
-    # - name: spec-development-protocol
-    #   description: An AI-agentic framework for spec-driven engineering — structured, traceable, and ready for both greenfield and legacy web projects.
-    #   source: WojcikMM/spec-development-protocol
-    #   version: "v0.3.0"
-    #   category: Productivity
-      # Optional overrides:
-      # subdir: path/inside/repo
-      # Per-package version tag (recommended for monorepos so each
-      # package can be released independently). Leave commented for
-      # repo-wide lockstep tagging.
-      # tag_pattern: "{name}-v{version}"
-      # include_prerelease: false
-      # ref: main  # pin to an explicit ref instead of a version range
-    # - name: example-package
-    #   description: Human-readable description of the package
-    #   source: acme-org/example-package
-    #   version: "^1.0.0"
-      # Required when outputs includes codex:
-      # category: Productivity
-      # Optional overrides:
-      # subdir: path/inside/repo
-      # Per-package version tag (recommended for monorepos so each
-      # package can be released independently). Leave commented for
-      # repo-wide lockstep tagging.
-      # tag_pattern: "{name}-v{version}"
-      # include_prerelease: false
-      # ref: main  # pin to an explicit ref instead of a version range
     # Publish this repository package so consumers can install it globally.
     - name: spec-development-protocol
       source: ./
-      description: An AI-agentic framework for spec-driven engineering — structured, traceable, and ready for both greenfield and legacy web projects.
-      version: "^0.5.4"
+      description: An AI factory for agentic software delivery — governed workflows that turn coding agents into a spec-first, traceable engineering pipeline.
+      version: "^0.7.0"
       tag_pattern: "{name}-v{version}"
       category: Productivity

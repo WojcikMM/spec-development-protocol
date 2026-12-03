@@ -7,8 +7,8 @@
   "plugins": [
     {
       "name": "spec-development-protocol",
-      "description": "An AI-agentic framework for spec-driven engineering — structured, traceable, and ready for both greenfield and legacy web projects.",
-      "version": "^0.5.4",
+      "description": "An AI factory for agentic software delivery — governed workflows that turn coding agents into a spec-first, traceable engineering pipeline.",
+      "version": "^0.7.0",
       "category": "Productivity",
       "source": "./"
     }

@@ -26,5 +26,14 @@ without over-specifying implementation.
 6. Set the `ACTIVE.md` pointer fields to Gate 1 and no current delivery. Do
    not add any other content to it.
 
+## Bounded Clarification
+
+When critical product decisions are missing, ask at most 5 questions, one at
+a time. Each question is multiple choice or short answer with a recommended
+default, ranked by impact times uncertainty over a coverage taxonomy
+(problem, users, outcome, scope, success measures). Write each answer into
+the artifact before asking the next question. A skip is allowed and is recorded
+as an increased rework risk.
+
 Do not silently invent business behavior. Do not require architecture details
 that belong in design.

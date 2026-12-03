@@ -1,7 +1,7 @@
 {
   "name": "spec-development-protocol",
-  "version": "0.5.2",
-  "description": "An AI-agentic framework for spec-driven engineering \u2014 structured, traceable, and ready for both greenfield and legacy web projects.",
+  "version": "0.7.0",
+  "description": "An AI factory for agentic software delivery \u2014 governed workflows that turn coding agents into a spec-first, traceable engineering pipeline.",
   "author": {
     "name": "Michal Wojcik"
   },

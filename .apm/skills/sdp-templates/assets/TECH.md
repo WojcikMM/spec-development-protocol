@@ -44,6 +44,15 @@ requirements.
 - Integration branch: <main | other>
 - Parallel delivery: <off | worktrees with branch prefix `sdp/`>
 - Merge hotspots: <shared files needing additive edits, e.g. DI wiring, routes, migrations>
+- Protected paths: <optional globs, e.g. `.github/workflows/**`, `migrations/**`>
+- Security trigger paths: <optional globs, e.g. `src/auth/**`>
+- Doc sync: <optional rules, e.g. `src/api/** -> docs/API.md`; `src/cli/** -> README.md`>
+
+`sdp.py check-plan` reads the last three bullets when present: an allowed path
+matching a protected path is High, Low risk with a security trigger path is High,
+and a doc-sync source in the boundary without its required path is Medium. Leave
+a bullet as a placeholder or remove it to skip that rule. Globs are matched as
+strings, never against the filesystem.
 
 Profiles:
 

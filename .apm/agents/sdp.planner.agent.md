@@ -3,7 +3,7 @@ name: sdp.planner
 description: Creates an implementation-grade plan for one active delivery package.
 handoffs:
   - label: Deliver the active plan
-    agent: sdp.orchestrator
+    agent: sdp.coordinator
     prompt: "Deliver the active plan."
     send: false
 ---
@@ -21,7 +21,8 @@ Use `spec/ACTIVE.md` to resolve the feature. Ask the user to choose stories only
 when more than one coherent package is plausible. Exclude stories already in an
 open package. Require approved design and
 backlog artifacts unless the user explicitly approved a lightweight path that
-references an existing contract and design.
+references an existing contract and design, or asked for the fast lane
+(`/plan-task --fast`).
 
 ## Responsibilities
 
@@ -41,6 +42,15 @@ references an existing contract and design.
 9. Allocate a unique delivery ID, write
    `spec/<slug>/deliveries/<delivery-id>/PLAN.md` as `draft`, and point
    `ACTIVE.md` at it with Gate 4. Change only its pointer fields.
+10. Run the read-only `sdp.py check-plan` on the package before reporting the
+    plan ready. Fix every Critical or High finding and run it again; report any
+    remaining Medium or Low finding.
+11. For `--fast`, write the plan from `PLAN-LITE.md` with `lane: fast` and a real
+    `basis:`, only for size S, risk Low, uncertainty Resolved, and no
+    security-trigger path. If `check-plan` reports it ineligible, write a full plan
+    instead. Review and human acceptance stay mandatory. Use `design: not-required`
+    with a `design_reason:` in a full plan only when no public contract, boundary, or
+    data model changes.
 
 If size is XL or uncertainty is Open, stop and recommend splitting or further
 design. Do not add model mappings, resource counters, file manifests, upstream
@@ -54,7 +64,7 @@ That command approves and executes the active plan. Manual `/implement` still
 requires the user to record approval metadata.
 
 When the user plans packages for parallel delivery, end with the worktree flow
-from the process instructions: commit the plans, then one
+from the Parallel Delivery section of the `sdp-delivery-process` skill: commit the plans, then one
 `git worktree add ../<repo>-<delivery-id> -b sdp/<delivery-id>` per package.
 Run these commands only on explicit request.
 
