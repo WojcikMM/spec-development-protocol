@@ -33,8 +33,9 @@ SDP has not been submitted to any curated catalog.
 
 ## Stable and prerelease versions
 
-Releases use tags of the form `v<major>.<minor>.<patch>`; a suffix such as `-rc.1` marks a
-prerelease. SDP stays on the `0.x` version line until a deliberate `1.0.0`. A published prerelease is
+New releases use tags of the form `v<major>.<minor>.<patch>`; a suffix such as `-rc.1` marks a
+prerelease. Existing stable tags use the `spec-development-protocol-v` prefix, so pins must
+use the full tag name shown below. SDP stays on the `0.x` version line until a deliberate `1.0.0`. A published prerelease is
 flagged as such on GitHub and never becomes the latest release. Pin the version you tested. The released
 0.5.x tags contain the stable agents, prompts, instructions, and six skills only (API, UI, migration,
 errors, tests, and the template assets); the published prerelease on this fork already shipped `sdp-init`,
@@ -42,7 +43,7 @@ errors, tests, and the template assets); the published prerelease on this fork a
 now `0.7.0` (pending its release tag). Host qualification remains a separate obligation.
 
 ```bash
-apm install WojcikMM/spec-development-protocol#v0.5.4
+apm install WojcikMM/spec-development-protocol#spec-development-protocol-v0.5.4
 ```
 
 Without a pin you get whatever the channel resolves at that moment, which may be a moving

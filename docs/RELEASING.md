@@ -15,7 +15,7 @@ version line until a deliberate `1.0.0`; do not cut `1.x` or `2.x` versions befo
 that decision.
 
 Release tags use `v<semver>` (`apm.yml` sets `marketplace.build.tagPattern` to
-`v{version}`). Older tags such as `0.5.4` and `spec-development-protocol-v0.4.0` remain as
+`v{version}`). Older tags such as `spec-development-protocol-v0.5.4` and `spec-development-protocol-v0.4.0` remain as
 history and are not used going forward.
 
 ## Building the ZIP

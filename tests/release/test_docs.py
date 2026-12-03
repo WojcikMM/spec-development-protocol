@@ -10,6 +10,7 @@ DOCS = [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]
 LINK = re.compile(r"(?<!!)\[[^\]]*\]\(([^)\s]+)\)")
 CODE_SPAN = re.compile(r"`([^`\n]+)`")
 FENCE = re.compile(r"^```", re.MULTILINE)
+PIN_TAG = re.compile(r"(?:SDP_BRANCH=|#)((?:spec-development-protocol-)?v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b")
 # Options of tools outside this repository that the documents show.
 EXTERNAL_FLAGS = {"--dry-run", "--local-only", "--single-agents", "--target", "--output", "--plugin-dir", "--deny-tool",
                   "--max-ai-credits", "--archive", "--marketplace", "--check-versions", "--check-clean", "--version"}
@@ -183,13 +184,18 @@ class ClaimTests(unittest.TestCase):
         self.assertEqual(executed, "No host has executed a full delivery" not in readme)
         self.assertEqual(qualified, "no host is qualified" not in readme)
 
+    def test_pin_detection_preserves_legacy_prefixes_and_prerelease_suffixes(self):
+        for tag in ("v0.5.4", "spec-development-protocol-v0.5.4", "v0.7.0-rc.1"):
+            for marker in ("#", "SDP_BRANCH="):
+                with self.subTest(tag=tag, marker=marker):
+                    self.assertEqual([tag], PIN_TAG.findall(f"{marker}{tag}"))
+
     def test_versions_named_as_pins_are_real_tags_when_tags_are_available(self):
-        tags = subprocess.run(["git", "-C", str(ROOT), "tag"], capture_output=True, text=True).stdout.split()
+        tags = subprocess.run(["git", "-C", str(ROOT), "tag"], capture_output=True, text=True, check=True).stdout.split()
         if not tags:
             self.skipTest("no tags in this checkout")
         for document in DOCS:
-            # Tag names may carry prerelease suffixes such as v0.7.0-rc.1.
-            for tag in set(re.findall(r"(?:SDP_BRANCH=|#)(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\b", document.read_text(encoding="utf-8"))):
+            for tag in set(PIN_TAG.findall(document.read_text(encoding="utf-8"))):
                 self.assertIn(tag, tags, f"{document.name} pins {tag}")
 
     def test_the_documented_python_floor_matches_the_ci_job(self):

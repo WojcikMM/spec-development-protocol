@@ -57,7 +57,7 @@ Which version has what: the released 0.5.x tags contain the stable agents, promp
 instructions, and six skills (API, UI, migration, errors, tests, and the template assets). The `sdp-init`, `sdp-migrate`,
 validator, and workflow skills described below exist on the current `main` branch and already ship in the published
 prerelease on this fork and `0.7.0`, the release version of this line (prepared, pending its release tag). Pin a released
-tag rather than a moving branch, for example `apm install WojcikMM/spec-development-protocol#v0.5.4`; that gives you the
+tag rather than a moving branch, for example `apm install WojcikMM/spec-development-protocol#spec-development-protocol-v0.5.4`; that gives you the
 stable workflow only. Details, the APM versus native plugin difference, stable versus
 prerelease tags, updating, and the manual fallback are in
 [docs/INSTALLATION.md](docs/INSTALLATION.md).
