@@ -2,7 +2,6 @@
 
 import hashlib
 import json
-import shutil
 import sys
 import tempfile
 import unittest
@@ -12,8 +11,6 @@ sys.dont_write_bytecode = True
 import test_validator as tv  # noqa: E402
 
 sdp = tv.sdp
-
-REPO = Path(__file__).resolve().parents[2]
 
 STAMP_PLAN = "2026-01-01T10:00:00+00:00"
 STAMP_ACCEPT = "2026-01-02T10:00:00+00:00"
@@ -63,20 +60,38 @@ def schema4_record(status="accepted", plan=None, acceptance=None, rejected=1, re
 
 
 class StatsBase(unittest.TestCase):
-    def spec_repo(self, packages):
-        """A temp repository holding copies of the given spec/ packages."""
+    def legacy_stats_repo(self):
+        """Build deterministic schema-3 records without local delivery history."""
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
-        for name in packages:
-            source = REPO / "spec" / name
-            shutil.copytree(source, root / "spec" / name)
+        counts = [(0, 1, 2, 1), (1, 0, 3, 1), (1, 0, 4, 1),
+                  (2, 0, 1, 1), (0, 0, 3, 0)]
+        for index, (repairs, developer, reviewer, security) in enumerate(counts, 1):
+            delivery_id = f"sdp-fast-delivery-DP-{index}"
+            folder = root / "spec" / "sdp-fast-delivery" / "deliveries" / delivery_id
+            folder.mkdir(parents=True)
+            record = {
+                "schema_version": 3,
+                "delivery_id": delivery_id,
+                "delivery_status": "accepted",
+                "autonomous_rejection_count": repairs,
+                "acceptance": {"decision": "accepted", "decided_by": "Ada Lovelace",
+                               "decided_at": STAMP_ACCEPT},
+                "stage_results": [
+                    {"stage": stage, "verdict": "pass",
+                     "findings": [f"{stage} finding {number}" for number in range(count)]}
+                    for stage, count in (("developer", developer), ("reviewer", reviewer),
+                                         ("security", security), ("qa", 0))
+                ],
+            }
+            (folder / "DELIVERY-RUN.json").write_text(json.dumps(record), encoding="utf-8")
         return root
 
 
 class FixtureStatsTests(StatsBase):
-    def test_expected_numbers_over_existing_fixtures(self):
-        root = self.spec_repo(["sdp-fast-delivery"])
+    def test_expected_numbers_over_legacy_records(self):
+        root = self.legacy_stats_repo()
         code, payload = run_stats(["--repo", str(root), "--json", "stats", "--packages", "spec/sdp-fast-delivery"])
         self.assertEqual(0, code)
         aggregate = payload["aggregate"]
@@ -105,7 +120,7 @@ class FixtureStatsTests(StatsBase):
         self.assertEqual(1, row["human_stops"]["acceptance"])
 
     def test_default_scope_covers_all_of_spec(self):
-        root = self.spec_repo(["sdp-fast-delivery"])
+        root = self.legacy_stats_repo()
         code, payload = run_stats(["--repo", str(root), "--json", "stats"])
         self.assertEqual(0, code)
         self.assertEqual("spec", payload["scope"])
@@ -228,11 +243,7 @@ class Schema4StatsTests(StatsBase):
 
 class ReadOnlyTests(StatsBase):
     def test_stats_never_writes_the_tree(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        root = Path(tmp.name)
-        for name in ("sdp-fast-delivery",):
-            shutil.copytree(REPO / "spec" / name, root / "spec" / name)
+        root = self.legacy_stats_repo()
 
         def tree_hashes(base):
             files = {}

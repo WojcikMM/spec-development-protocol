@@ -187,6 +187,7 @@ full delivery, so no host is qualified, and Claude Code is untested. See
    (APM requires it), Git, PyYAML 6.0.3, `jsonschema`, and the APM version pinned
    in `scripts/release-tools.json`. The individual commands are listed in that script. The
    shipped scripts themselves need only Python 3.9.
+   Tests create temporary delivery records; no local `spec/` history is required.
 4. After changing canonical instructions, regenerate the root context with the installed APM
    (verified with 0.29.0) and preview first with `--dry-run`:
 
